@@ -23,7 +23,7 @@ assert.ok(run(`flightLog.frames.every(row=>row.length===${columns})`),'every row
 const row=name=>`flightLog.frames.at(-1)[FLIGHT_LOG_COLUMNS.indexOf('${name}')]`;
 assert.ok(Math.abs(run(row('hz'))-run('+hzOf(62).toFixed(1)'))<.01,'records the sung pitch');
 assert.equal(run(row('confidence')),.97);assert.equal(run(row('trusted')),1);assert.equal(run(row('singing')),1);
-assert.equal(run(row('input')),1,'input is the microphone');
+assert.equal(run(row('input')),1,'input is the microphone');assert.equal(run(row('guard')),0,'no overtone correction on a plain held note');
 assert.equal(run(row('birdY')),run('+birdY.toFixed(1)'));
 assert.equal(run(`flightLog.frames[5][FLIGHT_LOG_COLUMNS.indexOf('hz')]`),0,'silence is recorded as 0 Hz');
 assert.equal(run(`flightLog.frames[5][FLIGHT_LOG_COLUMNS.indexOf('reader')]`),1,'with the reader\'s reason (quiet)');

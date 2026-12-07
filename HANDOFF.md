@@ -2,6 +2,28 @@
 
 Last updated: 2026-12-07 (SGT)
 
+## Overtone guard after Galvin's first real-mic runs (2026-12-08, build 2026-12-08.1)
+
+- Galvin played Twinkle and Humpty Dumpty (Full song) on build 2026-12-07.2 and said it was still very
+  unstable. His two logs: `debug-logs/flight-20261208-000122.json` and `...-000302.json` (not in git).
+- Found: his voice an octave below the chart, read as 3x its pitch or half its pitch for up to 155 ms at
+  a time, with high confidence, mostly while the voice was faint (first 40 s of Twinkle: loudness 0.03
+  against 0.47 later). The bird flew floor to ceiling. Not music leaking in: the wrong readings follow
+  his own pitch (432-454 Hz for 143-151 Hz sung).
+- Fixed in the game loop, not in the pitch reader: overtone guard plus a wait for unclear readings
+  (details in CLAUDE.md, "Bird feel physics"). New tool `node tools/flight-replay.cjs` replays a log
+  through the current code.
+- Replaying his runs on the new build: believed readings an octave or more off the note 214 -> 46 in
+  Twinkle (the 46 are his first note, sung before the game had found his octave: not a misread) and
+  10 -> 0 in Humpty; bird travel 14,176 -> 12,001 px and 18,206 -> 17,828 px; Misses 17 -> 13 and 29 -> 26.
+- Automatically checked (all `tests/*.cjs`, replay of both runs, a simulated overtone in a real browser).
+  **Not yet played by Galvin on 2026-12-08.1.**
+- Not fixed, by nature: when the voice is that faint the reader loses it for 30-50% of each note, so the
+  bird still sags. Singing closer to the mic fixes it. Offered, not built: an on-screen "sing louder /
+  move closer" hint when the voice is faint.
+- Left alone: his first Twinkle note sat on the floor because the game only switches to the singer's
+  octave once a note is within 65 cents (he started 100 cents flat).
+
 ## Version label + flight recorder (2026-12-07)
 
 - Galvin played locally after the smoothing fix and reported "very unstable". It could not be told which

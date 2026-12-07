@@ -31,6 +31,14 @@ const reasons = {}; for (const f of F) { const r = typeof f[C.reader] === 'numbe
 console.log(`pitch reader: ${Object.entries(reasons).map(([k, v]) => `${k} ${pct(v)}`).join(', ')}`);
 if (conf.length) console.log(`confidence when voiced: low ${q(conf, .05)}, typical ${q(conf, .5)}; below 0.90: ${pct(conf.filter(c => c < .9).length, conf.length)}`);
 console.log(`voiced but not believed (candidates): ${voiced.filter(f => !f[C.trusted]).length} frames`);
+if (C.guard !== undefined) {
+  const folds = {}; for (const f of F) if (f[C.guard]) folds[f[C.guard]] = (folds[f[C.guard]] || 0) + 1;
+  const total = Object.values(folds).reduce((a, b) => a + b, 0);
+  console.log(`overtone guard corrected ${total} frames (${pct(total, voiced.length)} of voiced)` +
+    (total ? ': ' + Object.entries(folds).map(([step, count]) => `${count} moved ${step > 0 ? '+' : ''}${step} semitones`).join(', ') : ''));
+}
+const rms = voiced.map(f => f[C.rms]).filter(Number.isFinite);
+if (rms.length) console.log(`loudness when voiced: typical ${q(rms, .5)}, quiet end ${q(rms, .1)} (for scale: the faint first half of the 2026-12-08 Twinkle run read about 0.03 and misread often, the clean half 0.47)`);
 // Voice runs and gaps
 let runs = [], current = null;
 for (const f of F) { if (f[C.hz] > 0) { current ??= { start: f[C.songTime], frames: 0 }; current.frames++; current.end = f[C.songTime]; } else if (current) { runs.push(current); current = null; } }

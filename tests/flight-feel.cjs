@@ -54,11 +54,13 @@ for(const fps of [30,60,120,144]){
 
  // 4. Big leap up, then down: eased start, capped speed, no overshoot, no sudden speed change.
  begin();track.length=0;sing(hz(0));frames(Math.round(fps*.5),fps);
- const low=run('birdY');sing(hz(12));frames(Math.round(fps*.6),fps);const high=run('birdY');
+ // (2026-12-08: an exact octave is also what a misread looks like, so the overtone guard waits
+ //  300 ms before believing it. Hence the longer wait here; the motion rules are unchanged.)
+ const low=run('birdY');sing(hz(12));frames(Math.round(fps*.9),fps);const high=run('birdY');
  assert.ok(low-high>500,'octave leap covers the screen');
  assert.ok(track.every(f=>Math.abs(f.vy)<=run('BIRD_MAX_SPEED')+1e-6),'never faster than the speed cap');
  assert.ok(track.every(f=>f.y>=high-.5),'no overshoot at the top');
- sing(hz(0));frames(Math.round(fps*.6),fps);
+ sing(hz(0));frames(Math.round(fps*.9),fps);
  assert.ok(Math.abs(run('birdY')-low)<2,'returns to the same height');
  assert.ok(biggestSpeedChange()<=perFrame,`speed never jumps between frames on a leap (${fps}fps)`);
 
@@ -100,4 +102,41 @@ run(`pipeSchedule=buildPipes([{t:0,end:60,midi:songTonicMidi('twinkle')+2,ratio:
 run('softAssistRatio(1/60)');
 assert.ok(Math.abs(run('assistPull'))>Math.abs(pulled)*.6&&Math.abs(run('assistPull'))<Math.abs(pulled),'pull releases gradually at a note change');
 
-console.log('PASS: blips and octave misreads ignored; clear attacks instant; leaps eased, speed-capped, no overshoot; glide fades in, levels off and lands softly; no sudden speed change at 30–144fps; note-line pull is continuous. Live feel review pending.');
+// OVERTONE GUARD (2026-12-08). On the owner's real runs a quiet voice was read as 3 times its pitch
+// (19 semitones up) for up to 155 ms at a time with high confidence, and as half its pitch at the
+// ends of notes; the bird went floor to ceiling. tools/flight-replay.cjs replays those runs.
+for(const fps of [60,200]){
+ const hold=(semitones,ms,confidence=.96)=>{sing(hz(semitones),confidence);frames(Math.round(fps*ms/1000),fps)};
+ // A held note read as its 3rd harmonic, in bursts with short gaps, exactly as recorded.
+ begin();hold(2,300);const steady=run('birdY');let moved=0;
+ const watch=(semitones,ms,confidence)=>{sing(hz(semitones),confidence);for(let i=0;i<Math.round(fps*ms/1000);i++){frames(1,fps);moved=Math.max(moved,Math.abs(run('birdY')-steady))}};
+ watch(21,150);assert.equal(run('overtoneFold'),-19,'a reading 19 semitones up is read as the same note');
+ silence();frames(Math.round(fps*.06),fps);watch(21,65);silence();frames(Math.round(fps*.06),fps);watch(21.3,60);
+ assert.ok(moved<3,`the 3rd-harmonic misread does not move the bird (${moved.toFixed(1)}px at ${fps}fps)`);
+ assert.ok(Math.abs(run('trackedMidi')-run(`songTonicMidi('twinkle')+songShift('twinkle')+2.3`))<.01,'and it is judged as the note being sung');
+ // Half the pitch at the end of a note (a creak), 115 ms.
+ begin();hold(7,300);const before=run('birdY');moved=0;
+ for(const [s,ms] of [[-5,115],[7,100]]){sing(hz(s),.94);for(let i=0;i<Math.round(fps*ms/1000);i++){frames(1,fps);moved=Math.max(moved,Math.abs(run('birdY')-before))}}
+ assert.ok(moved<3,`the half-pitch misread does not move the bird (${moved.toFixed(1)}px at ${fps}fps)`);
+ // A real octave leap is still followed: believed after 300 ms.
+ begin();hold(0,400);const floor=run('birdY');hold(12,280);
+ assert.ok(Math.abs(run('birdY')-floor)<3,'a new octave is first treated as a possible misread');
+ hold(12,500);assert.ok(floor-run('birdY')>500,'and followed once it has lasted');
+ assert.equal(run('overtoneFold'),0);
+ // A wrong first reading cannot hold the real note back: 30 ms at half pitch, then the true note.
+ begin();silence();frames(3,fps);hold(-5,30,.95);hold(7,150);
+ assert.equal(run('overtoneFold'),0,'a note believed for only 30ms gives way within 60ms');
+ assert.ok(Math.abs(run('pitchRatioSmooth')-.57)<.01,'the bird is heading for the real note');
+ // Where the song itself leaps an octave, the guard stands down and the leap is followed at once.
+ begin();run(`pipeSchedule=buildPipes([{t:1,end:2,midi:songTonicMidi('twinkle'),ratio:0,phrase:1},{t:2.1,end:3,midi:songTonicMidi('twinkle')+12,ratio:1,phrase:1}]);resetOvertoneGuard();gameTime=1.2`);
+ assert.equal(run('chartLeapTimes.length'),1);
+ hold(0,400);hold(12,60);
+ assert.equal(run('overtoneFold'),0,'a leap written in the song is not held back');
+ assert.ok(run('pitchRatioSmooth')>.9,'and the bird follows it after the usual 25ms');
+ // An unclear reading a third away must last 50 ms before it moves the bird (it used to move it at once).
+ begin();hold(7,300);const calm=run('birdY');hold(11,20,.86);silence();frames(Math.round(fps*.12),fps);
+ assert.ok(Math.abs(run('birdY')-calm)<2,'a 20ms unclear burst a third away is ignored');
+ hold(11,120,.86);assert.ok(calm-run('birdY')>30,'the same reading is followed once it has lasted 50ms');
+}
+
+console.log('PASS: overtone misreads (x3, half) held on the sung note, real and written octave leaps still followed; blips and octave misreads ignored; clear attacks instant; leaps eased, speed-capped, no overshoot; glide fades in, levels off and lands softly; no sudden speed change at 30–144fps; note-line pull is continuous. Live feel review pending.');

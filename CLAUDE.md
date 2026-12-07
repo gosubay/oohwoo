@@ -65,6 +65,21 @@ frame.** Constants live near `GRAVITY`. Test: `node tests/flight-feel.cjs`.
   accepted at once on an attack and after `OCTAVE_JUMP_MS = 25` on a jump; an unclear one only after
   `UNSURE_CONFIRM_MS = 50`. A reading that is not accepted does not count as singing. This stops stray
   blips (measured: a 2-frame 990 Hz blip threw the bird 180 px up) and octave misreads.
+- **Unclear readings (2026-12-08)**: a reading under 0.90 confidence may nudge the bird by up to
+  `UNSURE_JUMP_RATIO = 0.12` of the lane (less than one note step) at once; anything further must last
+  `UNSURE_CONFIRM_MS`. Measured: bursts at the noise floor (loudness 0.005) a third above the sung note
+  were believed at once and flew the bird 155 px.
+- **Overtone guard (2026-12-08, `guardOvertone` / `noteVoiceAnchor`)**: on Galvin's real runs a quiet voice
+  was read as 3 times its pitch (19 semitones up, confidence 0.96, up to 155 ms at a time) and as half
+  its pitch at note ends (up to 115 ms); the bird went floor to ceiling. A reading that sits 12, 19 or 24
+  semitones (within `OVERTONE_WINDOW = 1`) above or below the note the bird already believes is read as
+  that same note, for flight and for scoring. It becomes a real leap once it has lasted
+  `OCTAVE_HOLD_MS = 300` (octaves) or `OVERTONE_HOLD_MS = 800` (19 / 24 semitones; no tune leaps that far).
+  The believed note is remembered for `VOICE_MEMORY_MS = 600` through a gap. Two let-outs: a note believed
+  for only a moment cannot hold a new reading back for longer than twice that moment (it may itself be
+  the misread), and where the song itself leaps by such an interval (`chartLeapTimes`, 1 s before to 1.5 s
+  after) the guard stands down. **Cost, accepted:** an octave leap the song does not ask for is followed
+  300 ms late. The pitch reader itself (`analysePitchPCM`) was not changed.
 - **Pull onto the note line**: full within `ASSIST_CORE_CENTS = 30`, fading to none at
   `ASSIST_FADE_CENTS = 110`, and the pull itself changes over `ASSIST_EASE_SECONDS = 0.06`
   (`softAssistRatio`). It used to switch on and off at exactly 65 cents, which made the bird jump up to
@@ -97,6 +112,14 @@ frame.** Constants live near `GRAVITY`. Test: `node tests/flight-feel.cjs`.
 - **When Galvin reports a feel problem, read the newest log before asking him anything:**
   `node tools/flight-report.cjs` (add a file name and two song times to list those frames).
 - `tools/serve.py` only answers this computer (127.0.0.1) and refuses logs from any other website.
+- **To prove a fix on a real run: `node tools/flight-replay.cjs [file]`.** It feeds the readings saved in
+  a log, at the same times, through the game code as it is now, and prints recorded-versus-now (believed
+  readings an octave off, big swings, bird travel, score). Replaying a log on the build that made it
+  reproduces the bird within a few px, which is the check that the replay is faithful.
+- Column `guard` (added 2026-12-08.1): how many semitones the overtone guard moved that reading (0 = not
+  touched). `hz` is always what the reader heard, before the guard.
+- Loudness matters: in the 2026-12-08 Twinkle run the voice reached the reader at about 0.03 for the first
+  40 s (misreads, voice lost 30-50% of each note) and at 0.47 afterwards (clean). `flight-report` prints it.
 - Tests: `node tests/flight-log.cjs`.
 
 ## Song charts (rule set 2026-10-02)

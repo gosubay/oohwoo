@@ -2942,6 +2942,63 @@ const OCTAVE_JUMP_MS = 25; // confirmation time is independent of display refres
 const PITCH_TRUST_CONFIDENCE = 0.90; // steady singing reads ~0.95-0.99; blips and octave errors ~0.85-0.87
 const UNSURE_CONFIRM_MS = 50; // a low-confidence attack or big jump must last this long before the bird believes it
 const JUMP_SAME_RATIO = 0.2; // readings this close together count as the same candidate note
+const UNSURE_JUMP_RATIO = 0.12; // an unclear reading may nudge the bird this far (under one note step) at once; further needs UNSURE_CONFIRM_MS
+// OVERTONE GUARD. A quiet or distant voice reaches the reader with its lowest tone almost gone, so
+// the reader reports an overtone instead: 3 times the sung pitch (19 semitones up), twice, or half.
+// It does so with high confidence, so the checks above cannot catch it. A reading that sits exactly
+// such an interval away from the note the bird already believes is therefore read as that same note,
+// until it has lasted long enough to be a real leap. Measured on the owner's runs of 2026-12-08.
+const OVERTONE_STEPS = [12, 19, 24, -12, -19, -24]; // semitones: x2, x3, x4, half, a third, a quarter
+const OVERTONE_WINDOW = 1; // semitones either side of those intervals
+const OCTAVE_HOLD_MS = 300; // an octave reading is believed as a real leap after this long (misreads lasted up to 115ms)
+const OVERTONE_HOLD_MS = 800; // no melody leaps 19 or 24 semitones, so these wait longer (misreads added up to 273ms)
+const VOICE_MEMORY_MS = 600; // the believed note is remembered this long through a gap in the voice
+const CHART_LEAP_BEFORE = 1.0, CHART_LEAP_AFTER = 1.5; // seconds around a leap written in the song where the guard stands down
+let voiceAnchorHz = 0, voiceAnchorMs = -Infinity, voiceAnchorHeldMs = 0;
+let overtoneStep = 0, overtoneMs = 0, overtoneLastMs = -Infinity, overtoneFold = 0;
+let chartLeapTimes = [];
+function resetOvertoneGuard() {
+  voiceAnchorHz = 0; voiceAnchorMs = -Infinity; voiceAnchorHeldMs = 0;
+  overtoneStep = 0; overtoneMs = 0; overtoneLastMs = -Infinity; overtoneFold = 0;
+  // Where the song itself leaps by such an interval, the singer is expected to as well.
+  chartLeapTimes = [];
+  for (let i = 1; i < pipeSchedule.length; i++) {
+    const a = pipeSchedule[i - 1].midi, b = pipeSchedule[i].midi;
+    if (Number.isFinite(a) && Number.isFinite(b) && OVERTONE_STEPS.some(step => Math.abs(b - a - step) <= OVERTONE_WINDOW))
+      chartLeapTimes.push(pipeSchedule[i].t);
+  }
+}
+// Returns the pitch to use for this reading; overtoneFold says how many semitones it was moved.
+function guardOvertone(hz, now, dtMs) {
+  overtoneFold = 0;
+  if (!(hz > 0)) return hz;
+  if (!(voiceAnchorHz > 0) || now - voiceAnchorMs > VOICE_MEMORY_MS ||
+      chartLeapTimes.some(t => gameTime >= t - CHART_LEAP_BEFORE && gameTime <= t + CHART_LEAP_AFTER)) {
+    overtoneStep = 0; overtoneMs = 0; return hz;
+  }
+  const interval = 12 * Math.log2(hz / voiceAnchorHz);
+  const step = OVERTONE_STEPS.find(candidate => Math.abs(interval - candidate) <= OVERTONE_WINDOW);
+  if (step === undefined) return hz;
+  if (step !== overtoneStep || now - overtoneLastMs > MIC_GRACE_MS) { overtoneStep = step; overtoneMs = 0; }
+  overtoneMs += dtMs; overtoneLastMs = now;
+  // No tune leaps up 19 or 24 semitones, so those always wait the full time. For the rest, a note that
+  // has only just been believed may itself be the misread, so it cannot hold the new reading back for long.
+  const hold = step > 12 ? OVERTONE_HOLD_MS :
+    Math.min(step < -12 ? OVERTONE_HOLD_MS : OCTAVE_HOLD_MS, 2 * voiceAnchorHeldMs);
+  if (overtoneMs >= hold) return hz; // it lasted: a real leap
+  overtoneFold = -step;
+  return hz * 2 ** (-step / 12);
+}
+// Called for every reading the bird believed: that reading is now the note to compare with.
+function noteVoiceAnchor(hz, now, dtMs) {
+  if (overtoneFold === 0) {
+    const sameNote = voiceAnchorHz > 0 && now - voiceAnchorMs <= VOICE_MEMORY_MS &&
+      Math.abs(12 * Math.log2(hz / voiceAnchorHz)) <= 2;
+    voiceAnchorHeldMs = sameNote ? voiceAnchorHeldMs + dtMs : 0;
+    overtoneStep = 0; overtoneMs = 0;
+  }
+  voiceAnchorHz = hz; voiceAnchorMs = now;
+}
 const PITCH_FORCE = 800;
 
 let pitchRatioSmooth = 0.5;
@@ -3072,12 +3129,12 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2026-12-07.2';
+const GAME_BUILD = '2026-12-08.1';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.
 const FLIGHT_LOG_COLUMNS = ['ms', 'songTime', 'hz', 'confidence', 'rms', 'reader', 'trusted', 'singing',
-  'heard', 'target', 'birdY', 'birdVY', 'noteMidi', 'centsOff', 'register', 'combo', 'speed', 'input'];
+  'heard', 'target', 'birdY', 'birdVY', 'noteMidi', 'centsOff', 'register', 'combo', 'speed', 'input', 'guard'];
 const FLIGHT_READER_CODES = ['voiced', 'quiet', 'aperiodic', 'out-of-range'];
 const FLIGHT_INPUT_CODES = ['none', 'mic', 'keys', 'touch'];
 const FLIGHT_LOG_MAX_FRAMES = 30000; // about 8 minutes at 60 frames a second
@@ -3105,7 +3162,8 @@ function recordFlightFrame(now, rawPitch, trusted, singing, input) {
     reader < 0 ? pitchReading.reason : reader, trusted ? 1 : 0, singing ? 1 : 0,
     round(pitchRatioSmooth, 4), round(flightRatioFiltered, 4), round(birdY, 1), round(birdVY, 0),
     inNote && Number.isFinite(note.midi) ? note.midi + flightLog.keyShift : null,
-    voiced ? round(flightPitch.cents, 0) : null, registerOffset, combo, round(flightSpeed, 3), input]);
+    voiced ? round(flightPitch.cents, 0) : null, registerOffset, combo, round(flightSpeed, 3), input,
+    voiced ? overtoneFold : 0]);
 }
 function finishFlightLog(endedBy) {
   if (!flightLog) return;
@@ -3189,6 +3247,7 @@ function startGame(song) {
   lastSingMs = -Infinity;
   pendingJumpRatio = null;
   pendingJumpSince = null;
+  resetOvertoneGuard();
   startFlightLog();
   birdX = micEnabled ? BIRD_X_MIC : BIRD_X_KEY;
   bgOffset1 = bgOffset2 = bgOffset3 = 0;
@@ -3578,21 +3637,23 @@ function gameLoop(ts) {
     // Pitch detection — clarity threshold inside detectPitch()
     // No median filter: the outlier clamp below handles octave-jump errors,
     // and the filter was adding ~3 frames of lag vs keyboard (which has none).
-    const rawPitch = detectPitch();
-    const rawRatio = singingToRatio(rawPitch);
+    const heardPitch = detectPitch();
     const now = performance.now();
+    // An overtone of the note already being sung is read as that note (see OVERTONE GUARD).
+    const rawPitch = guardOvertone(heardPitch, now, dt * 1000);
+    const rawRatio = singingToRatio(rawPitch);
     const wasSilent = now - lastSingMs >= MIC_GRACE_MS;
     let freshAttack = false, pitchTrusted = false;
     if (rawPitch > 0) {
       // Flight height: the sung pitch with a gradual pull onto the note line.
       const flightRatio = flightPitch.fresh ? softAssistRatio(dt, wasSilent) : rawRatio;
       // The reader's own confidence, when this reading really came from it.
-      const sure = !(pitchReading.voiced && pitchReading.frequency === rawPitch) ||
+      const sure = !(pitchReading.voiced && pitchReading.frequency === heardPitch) ||
         pitchReading.confidence >= PITCH_TRUST_CONFIDENCE;
       // A first sound after silence, or a big jump, is a candidate until it has proved itself:
       // a clear voice at once (attack) or after 25ms (jump), an unclear one only after 50ms.
       // Stray blips and octave misreads therefore never move the bird or count as singing.
-      const far = wasSilent || Math.abs(flightRatio - pitchRatioSmooth) > 0.35;
+      const far = wasSilent || Math.abs(flightRatio - pitchRatioSmooth) > (sure ? 0.35 : UNSURE_JUMP_RATIO);
       let trusted = !far;
       if (far) {
         if (pendingJumpRatio === null || Math.abs(flightRatio - pendingJumpRatio) > JUMP_SAME_RATIO) pendingJumpSince = now;
@@ -3605,6 +3666,7 @@ function gameLoop(ts) {
         pitchRatioSmooth = flightRatio;
         pendingJumpRatio = null;
         pendingJumpSince = null;
+        noteVoiceAnchor(rawPitch, now, dt * 1000);
       }
       // Mid-phrase the voice is present even while a jump is being checked, so the bird holds.
       if (trusted || !wasSilent) lastSingMs = now;
@@ -3687,7 +3749,7 @@ function gameLoop(ts) {
     birdAngle += (targetAngle - birdAngle) * (1 - Math.exp(-dt / 0.11));
     wingRate += ((isSinging ? 12 : 4) - wingRate) * (1 - Math.exp(-dt / 0.25));
     birdWingPhase += dt * wingRate;
-    recordFlightFrame(now, rawPitch, pitchTrusted, micSinging, keyActive ? 2 : touchActive ? 3 : micSinging ? 1 : 0);
+    recordFlightFrame(now, heardPitch, pitchTrusted, micSinging, keyActive ? 2 : touchActive ? 3 : micSinging ? 1 : 0);
 
     // Scroll backgrounds at different speeds
     updateFlightSpeed(dt);

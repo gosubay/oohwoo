@@ -71,6 +71,8 @@ frame.** Constants live near `GRAVITY`. Test: `node tests/flight-feel.cjs`.
 - **Combo speed-up ("fast flight")**: `updateFlightSpeed` eases in and out (`FLIGHT_EASE_RATE = 1.8`, about
   2.6 s to settle). It used to snap in over 0.55 s, which made notes at the right edge slow to a third of
   their speed and then rush.
+- **Decision (Galvin, 2026-12-07): in silence the bird keeps gliding down.** It does not hold its
+  height. `docs/GAMEPLAY-SPEC.md` used to say "mostly hold altitude" and was updated to match.
 - Known and left alone: semitone steps (Mi-Fa, Ti-Do) take the same screen height as whole-tone steps, so
   the bird moves twice as far per cent of pitch there. Changing that would move every note on screen.
 - Not verified on a phone: the game clock follows the audio clock. On this PC it is steady (under 1 ms of

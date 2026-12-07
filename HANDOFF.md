@@ -17,9 +17,8 @@ Last updated: 2026-12-07 (SGT)
 - Automatically checked: all 19 `tests/*.cjs` pass (three had their timing windows re-tuned, with dated
   comments); real-browser run with a simulated singer, no console errors. **Not checked by ear or by
   hand: Galvin has not played it yet, and nothing was tested on a phone.**
-- Scoring was not touched. `GAMEPLAY-SPEC.md` says silence should "mostly hold altitude, with a slight
-  drift"; the game still glides down (CLAUDE.md). Open question for Galvin, recommendation: play the new
-  glide first, then decide.
+- Scoring was not touched. Galvin decided on 2026-12-07 that the bird keeps gliding down in silence
+  (not hold its height); CLAUDE.md and `docs/GAMEPLAY-SPEC.md` now both say so.
 
 ## Latest recording rebuild (2026-10-10)
 

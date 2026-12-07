@@ -12,7 +12,7 @@ A welcoming, arcade-style singing game: follow a melody to guide a bird through 
 | --- | --- |
 | Pitch assistance | Moderate help toward a nearby expected note. The player still supplies the melody's meaningful pitch changes. |
 | Bird height | Smoothly settle into the accepted note's lane, rather than expose every fluctuation of raw microphone pitch. |
-| Silence | Mostly hold altitude, with a slight drift. Missing required singing affects score and combo, without a sharp fall. |
+| Silence | Glide down gently (Galvin, 2026-12-07: keep the glide, not a hold). The glide fades in, levels off and lands softly; no sharp fall. Missing required singing affects score and combo. |
 | Combo forgiveness | One miss weakens an active boost. Another miss before recovery breaks it. |
 | Recovery | Three consecutive successful notes restore the weakened boost. Scheduled rests neither reset recovery nor count as successes. |
 | Audio | Instrumental backing plus a clear guide melody at a comfortable singing pitch. |
@@ -72,7 +72,7 @@ Exact scoring/multiplier arithmetic and activation thresholds remain tuning deci
 - Scoring window: approximately 100 ms early / 250 ms late, with explicit device/input latency handling and limits for dense passages.
 - Boost activation candidates: five, ten, and twenty successful notes for increasing intensity.
 - Smooth response near the current spring's response envelope, adjusted through real voice playtests.
-- Small bounded silence drift; define its amount through playtesting rather than retaining the current strong gravity by default.
+- Silence glide: decided 2026-12-07 (Galvin) to keep gliding down. Constants and behaviour are in CLAUDE.md, "Bird feel physics".
 - Assistance width, voicing confidence, sustain coverage, gap tolerance, camera motion, boost easing, and score values must be measured and tuned.
 
 Do not treat these candidates as user-approved exact constants. If tuning changes the approved behaviour rather than just its degree, bring it back to the coordinating chat.
@@ -85,7 +85,7 @@ Do not treat these candidates as user-approved exact constants. If tuning change
 4. An ascending phrase across an octave boundary stays visually ascending; equivalent lower-register singing works without unintended jumps.
 5. Nearby-pitch assistance helps, but clearly wrong sustained notes and silence cannot automatically follow a changing melody.
 6. Correct singing can score while the bird is still gliding. Holds, repeated notes, and brief syllable gaps behave consistently.
-7. Silence mostly holds altitude; rests protect combo; missed required singing does not stop the song.
+7. Silence is a gentle downward glide (decided 2026-12-07); rests protect combo; missed required singing does not stop the song.
 8. Boost weakens on one miss, recovers after three successes, and breaks on a second miss before recovery. Audio tempo and target deadlines stay fixed.
 9. Score and best combo are correct at the end and reset correctly on retry.
 10. Galvin approves an actual voice playtest; include at least one additional comfortable vocal range before treating the design as ready to expand.

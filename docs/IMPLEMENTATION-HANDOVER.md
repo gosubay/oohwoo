@@ -24,7 +24,7 @@ Do not commit or publish the snapshot by accident. Do not restore it over later 
 | --- | --- | --- |
 | Runtime | ooh-woo-game.html | Single HTML/Canvas/Web Audio application, no build step. |
 | Scheduling | buildPipes, SONG_DATA, getBackingTrackTime | Target centres derive from the backing audio clock and onset timestamps. |
-| Movement | followPitch, ratioToY, gameLoop | Damped spring for voiced input; strong downward silence glide. |
+| Movement | followPitch, ratioToY, gameLoop | Damped spring with speed and acceleration limits for voiced input; silence glide that fades in and lands softly (2026-12-07, see CLAUDE.md "Bird feel physics"). |
 | Pitch | initMic, analysePitchPCM, detectPitch | Step 4 normalized period estimator; shared capture setup; recent ~36–48 ms signal; 4096 samples at 44.1/48 kHz, 8192 at 96 kHz. |
 | Matching | singingToRatio, voiceMatchesTarget, registerOffset | Absolute MIDI, continuous register/phrase alignment and bounded 65-cent near-target assistance; Step 5 owner comfort pending. |
 | Setup | startCalibration, runDRMFrame, finishCalibration | Skippable three 2-second same-octave reference matches, higher/lower feedback, continuous matching hold, retry/key adjustments; successful targets anchor saved preferences. |

@@ -12,14 +12,19 @@ for (const [combo, points, speed] of [[0,1,1],[9,1,1],[10,2,1.3],[19,2,1.3],[20,
 }
 for (const fps of [30,60,120,144]) {
   run('flightSpeed=1;flightDistance=0;combo=40;');
-  let prev=1;
-  for(let frame=0;frame<fps*3;frame++) {
+  run('flightSpeedVel=0');
+  let prev=1,biggestStep=0;
+  // Re-tuned 2026-12-07: the speed change eases in and out over about 2.6 s (was a 550 ms snap-in).
+  for(let frame=0;frame<fps*8;frame++) {
     run(`updateFlightSpeed(${1/fps})`);
     const next=run('flightSpeed');
-    assert.ok(next>=prev && next<2,'smooth boost without overshoot'); prev=next;
+    if(!frame) assert.ok(next-1<.0025,'boost starts gently, with no sudden jump in note speed');
+    biggestStep=Math.max(biggestStep,(next-prev)*fps);
+    assert.ok(next>=prev && next<=2,'smooth boost without overshoot'); prev=next;
     assert.equal(run('flightX(HIT_ZONE_X)'),run('HIT_ZONE_X'),'singing line stays fixed');
   }
   assert.ok(Math.abs(run('flightSpeed')-2)<.005);
+  assert.ok(biggestStep<.7,'speed never changes faster than 0.7x per second');
   assert.ok(run('flightX(HIT_ZONE_X+120)-flightX(HIT_ZONE_X)')>239,'notes spread farther apart');
   run(`combo=0;updateFlightSpeed(${1/fps})`);
   assert.ok(run('flightSpeed')>1 && run('flightSpeed')<prev,'miss eases down');

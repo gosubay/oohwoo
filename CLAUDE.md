@@ -40,31 +40,41 @@ python -m http.server 8080
 - `initMic()` — called on song card click (user gesture), not page load
 - `ensureMicRunning()` — resumes suspended AudioContext
 
-## Bird "feel" physics (gameLoop, ~line 1640)
+## Bird "feel" physics (`followPitch` and `gameLoop` in `index.html`)
 
-Tuned 2026-07-18 to fix sluggish/unresponsive bird movement. Constants live near
-`GRAVITY` above `gameLoop`:
+Re-tuned 2026-12-07 after Galvin's playtest ("not smooth, wonky when it rises or descends, no smooth
+transition into the glide"). Causes were measured by replaying the Twinkle vocal recording through the
+real game loop. The rule behind every item: **the bird's speed is never cut, reset or switched in one
+frame.** Constants live near `GRAVITY`. Test: `node tests/flight-feel.cjs`.
 
-- `GRAVITY = 900` (px/s²) / `GLIDE_MAX_SPEED = 260` (px/s) — when silent, the bird
-  accelerates into a downward glide (not a hard drop) and caps at terminal velocity.
-  Before this fix, `GRAVITY` was `0` and the bird just froze mid-air on silence.
-- `MIC_GRACE_MS = 150` — brief mic dropouts (word gaps, breaths between lyrics)
-  within this window still count as "singing," so the bird holds its last pitch
-  instead of flickering into glide mode between every word.
-- Chase-to-target uses a proportional term (`14 × dt`) PLUS a floor speed
-  (`220 px/s`) — whichever moves the bird further that frame. This makes it
-  actually arrive at the target pitch height instead of crawling the last
-  stretch asymptotically (the old code used a flat `8 × dt` lerp with no floor).
-- `OCTAVE_JUMP_FRAMES = 2` — a pitch reading that implies a jump > 0.35 of the
-  playable range must repeat for 2 consecutive frames before it's trusted. Kills
-  single-frame octave-detection glitches with zero added lag on normal singing
-  (small/medium moves apply instantly, only large suspicious jumps wait one frame).
-- No dead zone on small pitch changes — every frame updates the target height
-  directly so gradual pitch slides look smooth, not stair-stepped. (A dead zone
-  that ignored moves < 2% of range used to cause this.)
-- Bird tilt (`birdAngle`) is now driven by the bird's actual pixel movement that
-  frame, not by a velocity variable that stayed 0 in mic mode — so climbing tilts
-  the nose up and diving tilts it down, even when the mic is controlling height.
+- **Moving to a note**: critically damped spring, `BIRD_SPRING_RATE = 32` (a one-note step is 90% done
+  in about 180 ms). Speeding up or turning round is limited to `BIRD_MAX_ACCEL = 40000` px/s² and speed
+  to `BIRD_MAX_SPEED = 2000` px/s, so a big leap is a swoop of about 250 ms, not a dart (it used to cover
+  89 px in one frame; now 33 px at most). Slowing down is left to the spring, so there is no overshoot.
+- **First note after silence**: the speed limit opens over `ATTACK_EASE_SECONDS = 0.12` (starting at 15%),
+  so a singer's scoop into the note shows as a small dip, not a lurch.
+- **Silence (glide)**: after `MIC_GRACE_MS = 150` of no voice, any leftover climb fades out
+  (`GLIDE_CLIMB_FADE_SECONDS`), gravity (`GRAVITY = 900`) fades in over `GLIDE_EASE_SECONDS = 0.35`, air
+  drag levels the fall off at `GLIDE_MAX_SPEED = 260`, and the bird slows near the floor
+  (`GLIDE_LANDING_RATE`). The old code froze the bird for 150 ms, then cut its speed and dropped it.
+- **Which pitch readings the bird believes**: a first sound after silence, or a jump of more than 0.35 of
+  the lane, is only a candidate. A clear reading (reader confidence >= `PITCH_TRUST_CONFIDENCE = 0.90`) is
+  accepted at once on an attack and after `OCTAVE_JUMP_MS = 25` on a jump; an unclear one only after
+  `UNSURE_CONFIRM_MS = 50`. A reading that is not accepted does not count as singing. This stops stray
+  blips (measured: a 2-frame 990 Hz blip threw the bird 180 px up) and octave misreads.
+- **Pull onto the note line**: full within `ASSIST_CORE_CENTS = 30`, fading to none at
+  `ASSIST_FADE_CENTS = 110`, and the pull itself changes over `ASSIST_EASE_SECONDS = 0.06`
+  (`softAssistRatio`). It used to switch on and off at exactly 65 cents, which made the bird jump up to
+  90 px in the middle of a note. Scoring is unchanged and still uses 65 cents (`ASSIST_CENTS`).
+- **Tilt and wings**: tilt follows the bird's real movement with a soft limit (`tanh`), wingbeat rate eases
+  between gliding and singing. Neither flicks on a note change.
+- **Combo speed-up ("fast flight")**: `updateFlightSpeed` eases in and out (`FLIGHT_EASE_RATE = 1.8`, about
+  2.6 s to settle). It used to snap in over 0.55 s, which made notes at the right edge slow to a third of
+  their speed and then rush.
+- Known and left alone: semitone steps (Mi-Fa, Ti-Do) take the same screen height as whole-tone steps, so
+  the bird moves twice as far per cent of pitch there. Changing that would move every note on screen.
+- Not verified on a phone: the game clock follows the audio clock. On this PC it is steady (under 1 ms of
+  jitter); a phone with a coarse audio clock could still make notes stutter sideways.
 
 ## Song charts (rule set 2026-10-02)
 

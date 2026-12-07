@@ -1,6 +1,25 @@
 # HANDOFF — OohWoo
 
-Last updated: 2026-10-10 (SGT)
+Last updated: 2026-12-07 (SGT)
+
+## Bird movement smoothing (2026-12-07)
+
+- Galvin's playtest feedback: movement not smooth, wonky on note changes, no smooth transition into the
+  glide. Diagnosed by replaying the Twinkle vocal stem through the real game loop (script was a scratch
+  file, not in the repo; `tests/flight-feel.cjs` keeps the findings as a regression test).
+- Fixed in `index.html` (details and constants: CLAUDE.md "Bird feel physics"): speed and acceleration
+  limits on the bird, soft start after silence, glide that fades in / levels off / lands softly, stray
+  blips and octave misreads no longer believed, note-line pull that fades instead of switching at 65
+  cents, softer tilt and wingbeat, combo speed-up eased over about 2.6 s.
+- Measured on the same recording, before -> after: biggest single-frame move 89 -> 33 px; biggest
+  acceleration 190,000 -> 40,000 px/s²; the 180 px blip spike at 0:14 is gone; drops during the four
+  rests 66-133 px -> 25-82 px.
+- Automatically checked: all 19 `tests/*.cjs` pass (three had their timing windows re-tuned, with dated
+  comments); real-browser run with a simulated singer, no console errors. **Not checked by ear or by
+  hand: Galvin has not played it yet, and nothing was tested on a phone.**
+- Scoring was not touched. `GAMEPLAY-SPEC.md` says silence should "mostly hold altitude, with a slight
+  drift"; the game still glides down (CLAUDE.md). Open question for Galvin, recommendation: play the new
+  glide first, then decide.
 
 ## Latest recording rebuild (2026-10-10)
 

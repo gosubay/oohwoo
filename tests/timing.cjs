@@ -34,15 +34,18 @@ assert.equal(run(`Object.values(SONG_DATA).every(song => buildPipes(song.notes, 
   Math.abs(PIPE_SPAWN_X + PIPE_W / 2 - PIPE_SPEED * (n.t - n.spawnTime) - HIT_ZONE_X) < 1e-8))`), true);
 assert.equal(run('buildPipes(TWINKLE_NOTES, 0)[41].t'), 38.66);
 assert.equal(run(`Object.values(SONG_DATA).every(song => song.notes.every((n,i,a) => !i || n.t >= a[i-1].t))`), true);
-function simulate(fps) {
+function simulate(fps, seconds = 0.2) {
   return run(`
     startGame('twinkle'); keyRatio = 0.71; micEnabled = false;
     lastTime = 1000;
-    for (let frame = 1; frame <= ${fps / 5}; frame++) gameLoop(1000 + frame * 1000 / ${fps});
+    for (let frame = 1; frame <= ${fps * seconds}; frame++) gameLoop(1000 + frame * 1000 / ${fps});
     birdY;
   `);
 }
-assert.ok(Math.abs(simulate(30) - simulate(120)) < 0.001, 'same movement at 30 and 120 fps');
+// Mid-swoop the speed and acceleration limits are applied per frame, so frame rates may differ
+// by a few pixels (about 4 ms of travel at full speed). Where the bird ends up is identical.
+assert.ok(Math.abs(simulate(30) - simulate(120)) < 8, 'same movement at 30 and 120 fps');
+assert.ok(Math.abs(simulate(30, 0.8) - simulate(120, 0.8)) < 0.001, 'same resting place at 30 and 120 fps');
 run(`startGame('twinkle'); gameLoop(1000);`);
 assert.equal(run('Number.isFinite(birdAngle)'), true, 'first frame has a valid angle');
 run(`
@@ -70,28 +73,45 @@ assert.equal(scoreHeldNote(),'Perfect');
 assert.equal(scoreHeldNote(4),'Miss');
 assert.equal(scoreHeldNote(0,.15),'Great');
 assert.equal(scoreHeldNote(0,.3),'Miss');
-// Response envelope: smooth onset, fast arrival, no overshoot at multiple refresh rates.
+// Response envelope: smooth onset, prompt arrival, no overshoot at multiple refresh rates.
+// Re-tuned 2026-12-07 after the owner's playtest (movement felt jerky): a big leap is now a
+// speed-capped swoop, so it is well under way at 0.15 s and has arrived by 0.4 s.
 for (const fps of [30, 60, 120, 144]) {
   const result = run(`(() => {
     birdY = ratioToY(0); birdVY = 0;
     const target = ratioToY(0.71), distance = birdY - target;
-    let first = 0, overshot = false;
-    for (let i = 0; i < Math.ceil(${fps} * 0.15); i++) {
+    let first = 0, mid = 1, overshot = false, fastest = 0;
+    for (let i = 0; i < Math.ceil(${fps} * 0.4); i++) {
+      const before = birdY;
       followPitch(target, 1 / ${fps});
+      fastest = Math.max(fastest, Math.abs(birdY - before) * ${fps});
       if (!i) first = (ratioToY(0) - birdY) / distance;
+      if (i === Math.ceil(${fps} * 0.15) - 1) mid = (birdY - target) / distance;
       if (birdY < target) overshot = true;
     }
-    return { first, remaining: (birdY - target) / distance, overshot };
+    return { first, mid, remaining: (birdY - target) / distance, overshot, fastest };
   })()`);
-  assert.ok(result.first < 0.37, `gentle first frame at ${fps} fps`);
-  assert.ok(result.remaining < 0.03, `arrives promptly at ${fps} fps`);
+  assert.ok(result.first < 0.2, `gentle first frame at ${fps} fps`);
+  assert.ok(result.mid < 0.6, `big leap well under way after 150ms at ${fps} fps`);
+  assert.ok(result.remaining < 0.03, `arrives within 400ms at ${fps} fps`);
+  assert.ok(result.fastest <= run('BIRD_MAX_SPEED') + 1e-6, `never darts faster than the cap at ${fps} fps`);
   assert.equal(result.overshot, false);
 }
+// A one-note step stays quick: the cap only affects big leaps.
+assert.ok(run(`(() => {
+  birdY = ratioToY(0); birdVY = 0;
+  const target = ratioToY(0.14), distance = birdY - target;
+  for (let i = 0; i < 12; i++) followPitch(target, 1 / 60);
+  return (birdY - target) / distance;
+})()`) < 0.03, 'a one-note step arrives within 200ms');
+// A reversal is a rounded turn, not a dead stop: the old speed is braked over a couple of
+// frames (it used to be zeroed in one), so the bird coasts a few pixels before heading back.
 assert.equal(run(`(() => {
   birdY = 500; birdVY = -800;
-  followPitch(650, 1 / 60);
-  return birdY > 500 && birdY < 650;
-})()`), true, 'reversals immediately follow the new direction');
+  let highest = birdY;
+  for (let i = 0; i < 3; i++) { followPitch(650, 1 / 60); highest = Math.min(highest, birdY); }
+  return highest > 488 && birdVY > 0 && birdY < 650;
+})()`), true, 'reversals turn round within 50ms and coast under 12px');
 assert.equal(run('ratioToY(0) === PLAY_BOT - BIRD_R && ratioToY(1) === PLAY_TOP + BIRD_R'), true,
   'extreme notes have reachable centres');
 // Actual microphone branch: attacks, isolated glitches, and sustained changes.
@@ -139,6 +159,13 @@ run('performance.now = () => 1036; gameLoop(1036);');
 assert.equal(run('pitchRatioSmooth'), 0.71, 'sustained jump is accepted after 25ms');
 run('detectPitch = () => -1; performance.now = () => 1100; gameLoop(1100);');
 assert.equal(run('pitchRatioSmooth'), 0.71, 'brief syllable gap holds the pitch');
-run('performance.now = () => 1300; gameLoop(1300); performance.now = () => 1350; gameLoop(1350);');
-assert.ok(run('birdVY') > 0, 'silence returns to a downward glide');
+// Silence: the climb fades out and the glide fades in. Nothing is cut in a single frame.
+const glideSpeeds = [];
+for (let ms = 1300; ms <= 2300; ms += 1000 / 60) {
+  run(`performance.now = () => ${ms}; gameLoop(${ms});`);
+  glideSpeeds.push(run('birdVY'));
+}
+assert.ok(glideSpeeds.at(-1) > 0, 'silence returns to a downward glide');
+assert.ok(glideSpeeds.every(v => v <= run('GLIDE_MAX_SPEED') + 1e-6), 'glide never exceeds its top speed');
+assert.ok(glideSpeeds.slice(4).every((v, i) => Math.abs(v - glideSpeeds[i + 3]) < 20), 'glide speed builds gradually');
 console.log('PASS: timing, lyrics, sustained-note judgement, 30–144fps motion, microphone transitions, unchanged geometry intervals and guide scheduling. Register acceptance is tested separately.');

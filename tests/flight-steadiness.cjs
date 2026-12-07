@@ -24,7 +24,7 @@ for(const fps of [30,60,120,144]){
   sandbox.frequency=centre*2**(1/12);const before=run('birdY');now+=1000/fps;run(`gameLoop(${now})`);
   assert.ok(run('birdY')<before,'new note starts moving on first sample');
   const goal=run('ratioToY(pitchRatioSmooth)');
-  for(let i=0;i<Math.ceil(fps*.25);i++){now+=1000/fps;run(`gameLoop(${now})`)}
+  for(let i=0;i<Math.ceil(fps*.3);i++){now+=1000/fps;run(`gameLoop(${now})`)} // 300ms since the 2026-12-07 smoothness re-tune (was 250ms)
   assert.ok(Math.abs(run('birdY')-goal)<Math.abs(before-goal)*.06,'note settles promptly');
  }
  // Slow slides stay continuous through the former lock threshold.
@@ -49,4 +49,4 @@ for(const frequency of [82.41,110,880,1567]){
  sandbox.frequency=frequency;run('detectPitch=()=>frequency;lastSingMs=-Infinity');
  run('gameLoop(9000)');assert.ok(run('targetBirdY>=PLAY_TOP+BIRD_R && targetBirdY<=PLAY_BOT-BIRD_R'));
 }
-console.log('PASS: reduced 3 Hz wobble at 90–880Hz and 30–144fps; small held changes converge; notes respond immediately and settle within 250ms; slides stay continuous; reset/key/breath handling and judgement/time independent. Live feel review pending.');
+console.log('PASS: reduced 3 Hz wobble at 90–880Hz and 30–144fps; small held changes converge; notes respond immediately and settle within 300ms; slides stay continuous; reset/key/breath handling and judgement/time independent. Live feel review pending.');

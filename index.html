@@ -2246,7 +2246,28 @@ function singingToRatio(freq, songKey = currentSong, expectedRatio = melodyNoteA
   trackedMidi = midi - registerOffset;
   const near = expected !== null && inNote && Math.abs(trackedMidi - expected) * 100 <= ASSIST_CENTS;
   assistedLane = near ? laneIndex(expectedRatio) : null;
-  return near ? expectedRatio : pitchLane(trackedMidi - tonic);
+  // What the bird's flight needs: the unsnapped height, the note line and how far off it the voice is.
+  flightPitch.raw = pitchLane(trackedMidi - tonic);
+  flightPitch.line = expectedRatio;
+  flightPitch.cents = expected !== null && inNote && Number.isFinite(expectedRatio) ? (trackedMidi - expected) * 100 : null;
+  flightPitch.fresh = true;
+  return near ? expectedRatio : flightPitch.raw;
+}
+// The bird is pulled onto the note line when the voice is close, and the pull fades out
+// gradually as the voice moves away. It never switches on or off in one step.
+const ASSIST_CORE_CENTS = 30;   // this close: the bird sits on the line
+const ASSIST_FADE_CENTS = 110;  // this far: no pull at all, the bird shows the sung pitch
+const ASSIST_EASE_SECONDS = 0.06; // the pull itself changes over time, e.g. when the next note takes over
+const flightPitch = { raw: -1, line: null, cents: null, fresh: false };
+let assistPull = 0;
+function softAssistRatio(dt, restart = false) {
+  let wanted = 0;
+  if (flightPitch.cents !== null) {
+    const x = Math.max(0, Math.min(1, (Math.abs(flightPitch.cents) - ASSIST_CORE_CENTS) / (ASSIST_FADE_CENTS - ASSIST_CORE_CENTS)));
+    wanted = (flightPitch.line - flightPitch.raw) * (1 - x * x * (3 - 2 * x));
+  }
+  assistPull = restart ? wanted : assistPull + (wanted - assistPull) * (1 - Math.exp(-Math.max(0, dt) / ASSIST_EASE_SECONDS));
+  return flightPitch.raw + assistPull;
 }
 function voiceMatchesTarget(freq, ratio, songKey = currentSong, midi = undefined) {
   return freq > 0 && trackedMidi !== null && Math.abs(trackedMidi -
@@ -2637,13 +2658,19 @@ function usesCoinScoring() { return scoringMode === 'coins' || scoringMode === '
 
 // Visual flight speed is separate from the music, scoring and collision clock.
 const FLIGHT_TIERS = [[0, 1], [10, 1.3], [20, 1.6], [40, 2]];
-let flightSpeed = 1, flightDistance = 0;
+const FLIGHT_EASE_RATE = 1.8; // per second: speed changes start gently and settle in about 2.6 s
+let flightSpeed = 1, flightSpeedVel = 0, flightDistance = 0;
 function comboFlightTier(count) {
   return FLIGHT_TIERS.reduce((tier, next) => count >= next[0] ? next : tier, FLIGHT_TIERS[0]);
 }
 function updateFlightSpeed(dt) {
+  // Eased at both ends (critically damped), so notes on screen never lurch when a tier changes.
+  dt = Math.max(0, dt);
   const target = comboFlightTier(combo)[1];
-  flightSpeed += (target - flightSpeed) * (1 - Math.exp(-Math.max(0, dt) / .55));
+  const offset = flightSpeed - target, decay = Math.exp(-FLIGHT_EASE_RATE * dt);
+  const impulse = flightSpeedVel + FLIGHT_EASE_RATE * offset;
+  flightSpeed = target + (offset + impulse * dt) * decay;
+  flightSpeedVel = (flightSpeedVel - FLIGHT_EASE_RATE * impulse * dt) * decay;
   flightDistance += PIPE_SPEED * flightSpeed * dt;
 }
 function flightX(logicalX) {
@@ -2893,12 +2920,22 @@ const PLAY_BOT = H - 60; // bottom dead zone
 const PLAY_H = PLAY_BOT - PLAY_TOP;
 const BIRD_R = 22;
 const GRAVITY = 900; // px/s^2 — downward glide accel when silent
-const BIRD_SPRING_RATE = 38; // critically damped: ~125ms to travel 95%, no bounce
+const BIRD_SPRING_RATE = 32; // critically damped: eased start and stop; a one-note step is 90% done in ~180ms
+const BIRD_MAX_SPEED = 2000; // px/s — big leaps become a swoop (~33px a frame) instead of a dart
+const BIRD_MAX_ACCEL = 40000; // px/s^2 — the bird takes ~50ms to reach full speed
+const ATTACK_EASE_SECONDS = 0.12; // after silence the speed limit opens up over this long, so a scooped first note barely shows
+const ATTACK_START_SPEED = 0.15; // share of BIRD_MAX_SPEED allowed on the very first frame of a phrase
 const NOTE_EARLY_SECONDS = 0.09;
 const NOTE_LATE_SECONDS = 0.20; // allow pitch detection and movement after a sung onset
 const GLIDE_MAX_SPEED = 260; // px/s — terminal velocity for the silent glide
+const GLIDE_EASE_SECONDS = 0.35; // gravity fades in over this long once singing has stopped
+const GLIDE_CLIMB_FADE_SECONDS = 0.05; // a leftover climb fades out instead of being cut
+const GLIDE_LANDING_RATE = 8; // per second: the glide slows as the floor gets close
 const MIC_GRACE_MS = 150; // brief mic dropouts (word gaps, breaths) keep the last pitch instead of gliding
 const OCTAVE_JUMP_MS = 25; // confirmation time is independent of display refresh rate
+const PITCH_TRUST_CONFIDENCE = 0.90; // steady singing reads ~0.95-0.99; blips and octave errors ~0.85-0.87
+const UNSURE_CONFIRM_MS = 50; // a low-confidence attack or big jump must last this long before the bird believes it
+const JUMP_SAME_RATIO = 0.2; // readings this close together count as the same candidate note
 const PITCH_FORCE = 800;
 
 let pitchRatioSmooth = 0.5;
@@ -2919,7 +2956,10 @@ const pitchMedianBuf = []; // C: median filter — stores last N valid Hz readin
 let targetBirdY = H / 2;
 let birdAngle = 0;
 let birdWingPhase = 0;
-let lastSingMs = -Infinity; // performance.now() timestamp of the last valid mic pitch
+let wingRate = 4; // wingbeats ease between gliding (4) and singing (12)
+let glideSeconds = 0; // how long the bird has been gliding in silence
+let attackSeconds = Infinity; // time since the voice last came in after silence
+let lastSingMs = -Infinity; // performance.now() timestamp of the last trusted mic pitch
 let pendingJumpRatio = null, pendingJumpSince = null; // octave-glitch persistence tracking
 
 // Use reachable centres for both targets and the bird, including Do at each edge.
@@ -2934,21 +2974,33 @@ function yToRatio(y) {
   return low + (1 - (y - PLAY_TOP - BIRD_R) / (PLAY_H - 2 * BIRD_R)) * (high - low);
 }
 
-function followPitch(targetY, dt) {
+function followPitch(targetY, dt, maxSpeed = BIRD_MAX_SPEED) {
   if (dt <= 0) return;
+  // Exact critically damped spring. The bird's speed is never cut or reset, so a change of
+  // direction, a new note or the end of a glide always bends into a curve instead of a corner.
   const offset = birdY - targetY;
-  // Reversing pitch should not make the bird coast in the wrong direction.
-  if (birdVY * offset > 0) birdVY = 0;
   const decay = Math.exp(-BIRD_SPRING_RATE * dt);
   const impulse = birdVY + BIRD_SPRING_RATE * offset;
   const nextY = targetY + (offset + impulse * dt) * decay;
-  birdVY = (birdVY - BIRD_SPRING_RATE * impulse * dt) * decay;
-  if ((nextY - targetY) * offset < 0) {
-    birdY = targetY;
-    birdVY = 0;
-  } else {
-    birdY = nextY;
+  let nextVY = (birdVY - BIRD_SPRING_RATE * impulse * dt) * decay;
+  // Slowing down is left to the spring (so it never overshoots). Speeding up or turning
+  // round is limited, so the bird eases into a move instead of starting at full speed.
+  const braking = nextVY * birdVY > 0 && Math.abs(nextVY) < Math.abs(birdVY);
+  const maxChange = BIRD_MAX_ACCEL * dt;
+  let limited = false;
+  if (!braking && Math.abs(nextVY - birdVY) > maxChange) {
+    nextVY = birdVY + Math.sign(nextVY - birdVY) * maxChange;
+    limited = true;
   }
+  if (Math.abs(nextVY) > maxSpeed && Math.abs(nextVY) > Math.abs(birdVY)) {
+    // Over the limit: hold the limit, or the current speed if that is already higher (it then only falls).
+    nextVY = Math.sign(nextVY) * Math.max(maxSpeed, nextVY * birdVY > 0 ? Math.abs(birdVY) - maxChange : 0);
+    limited = true;
+  }
+  const top = Math.max(maxSpeed, Math.abs(birdVY)) * dt;
+  const step = limited ? (birdVY + nextVY) / 2 * dt : nextY - birdY;
+  birdY += Math.max(-top, Math.min(top, step));
+  birdVY = nextVY;
 }
 
 // Keyboard note control — 1234567890-= maps to Do–Sol (1.5 octaves)
@@ -3014,7 +3066,7 @@ function startGame(song) {
   scoreDisplay.title = SCORING_MODES[scoringMode].name;
   score = 0;
   combo = 0;
-  flightSpeed = 1; flightDistance = 0;
+  flightSpeed = 1; flightSpeedVel = 0; flightDistance = 0;
   paused = false;
   birdY = H / 2;
   birdVY = 0;
@@ -3036,6 +3088,8 @@ function startGame(song) {
   updateComboHUD();
   pitchRatioSmooth = 0.5;
   flightRatioFiltered = null;
+  assistPull = 0; flightPitch.fresh = false;
+  glideSeconds = 0; wingRate = 4; attackSeconds = Infinity;
   resetRegister();
   pitchMedianBuf.length = 0;
   lastSingMs = -Infinity;
@@ -3432,8 +3486,38 @@ function gameLoop(ts) {
     const rawPitch = detectPitch();
     const rawRatio = singingToRatio(rawPitch);
     const now = performance.now();
-    const freshAttack = now - lastSingMs >= MIC_GRACE_MS;
-    if (rawPitch > 0) lastSingMs = now;
+    const wasSilent = now - lastSingMs >= MIC_GRACE_MS;
+    let freshAttack = false;
+    if (rawPitch > 0) {
+      // Flight height: the sung pitch with a gradual pull onto the note line.
+      const flightRatio = flightPitch.fresh ? softAssistRatio(dt, wasSilent) : rawRatio;
+      // The reader's own confidence, when this reading really came from it.
+      const sure = !(pitchReading.voiced && pitchReading.frequency === rawPitch) ||
+        pitchReading.confidence >= PITCH_TRUST_CONFIDENCE;
+      // A first sound after silence, or a big jump, is a candidate until it has proved itself:
+      // a clear voice at once (attack) or after 25ms (jump), an unclear one only after 50ms.
+      // Stray blips and octave misreads therefore never move the bird or count as singing.
+      const far = wasSilent || Math.abs(flightRatio - pitchRatioSmooth) > 0.35;
+      let trusted = !far;
+      if (far) {
+        if (pendingJumpRatio === null || Math.abs(flightRatio - pendingJumpRatio) > JUMP_SAME_RATIO) pendingJumpSince = now;
+        pendingJumpRatio = flightRatio;
+        trusted = now - pendingJumpSince >= (!sure ? UNSURE_CONFIRM_MS : wasSilent ? 0 : OCTAVE_JUMP_MS);
+      }
+      if (trusted) {
+        freshAttack = wasSilent;
+        pitchRatioSmooth = flightRatio;
+        pendingJumpRatio = null;
+        pendingJumpSince = null;
+      }
+      // Mid-phrase the voice is present even while a jump is being checked, so the bird holds.
+      if (trusted || !wasSilent) lastSingMs = now;
+      currentRatio = pitchRatioSmooth;
+    } else {
+      pendingJumpRatio = null;
+      pendingJumpSince = null;
+    }
+    flightPitch.fresh = false;
     // Grace period: brief mic dropouts between words/breaths still count as "singing"
     // so the bird doesn't flicker into glide-mode mid-phrase.
     const micSinging = micEnabled && (now - lastSingMs) < MIC_GRACE_MS;
@@ -3447,28 +3531,6 @@ function gameLoop(ts) {
     else if (keyActive || touchActive) fallbackJudgementUsed = true;
     const isSinging = micSinging || keyActive || touchActive;
 
-    if (rawPitch > 0) {
-      // Reject isolated large jumps, but respond immediately after a breath.
-      if (!freshAttack && Math.abs(rawRatio - pitchRatioSmooth) > 0.35) {
-        if (pendingJumpRatio === null || Math.abs(rawRatio - pendingJumpRatio) >= 0.05) {
-          pendingJumpRatio = rawRatio;
-          pendingJumpSince = now;
-        }
-        if (now - pendingJumpSince >= OCTAVE_JUMP_MS) {
-          pitchRatioSmooth = rawRatio;
-          pendingJumpRatio = null;
-          pendingJumpSince = null;
-        }
-      } else {
-        pendingJumpRatio = null;
-        pendingJumpSince = null;
-        pitchRatioSmooth = rawRatio;
-      }
-      currentRatio = pitchRatioSmooth;
-    } else {
-      pendingJumpRatio = null;
-      pendingJumpSince = null;
-    }
     if (keyActive) {
       pitchRatioSmooth = keyRatio; // instant, no smoothing
       currentRatio = keyRatio;
@@ -3480,12 +3542,15 @@ function gameLoop(ts) {
     const prevBirdY = birdY;
 
     // A damped spring eases in and out while preserving controlled momentum.
+    if (micSinging || keyActive || touchActive) glideSeconds = 0;
     if (micSinging || keyActive) {
       if (keyActive) flightRatioFiltered = null;
       const targetRatio = keyActive ? keyRatio : rawPitch > 0
         ? steadyFlightRatio(pitchRatioSmooth, dt, freshAttack) : flightRatioFiltered ?? pitchRatioSmooth;
       const targetY = ratioToY(Math.max(laneWindow()[0],Math.min(laneWindow()[1],targetRatio))); // Off-range singing goes gently to an edge, not an off-screen target.
-      followPitch(targetY, dt);
+      attackSeconds = freshAttack && !keyActive ? 0 : attackSeconds + dt;
+      const attackEase = keyActive ? 1 : Math.min(1, ATTACK_START_SPEED + attackSeconds / ATTACK_EASE_SECONDS);
+      followPitch(targetY, dt, BIRD_MAX_SPEED * attackEase);
       setMicIndicator(micSinging ? 'active' : 'off');
       micStatus.textContent = keyActive ? '🎹 Key ' + [...heldKeys].join('+') : '🎤 ' + SOLFEGE[laneIndex(pitchRatioSmooth)];
     } else if (touchActive) {
@@ -3494,11 +3559,16 @@ function gameLoop(ts) {
       setMicIndicator('off');
       micStatus.textContent = '👆 Tap to fly';
     } else {
-      // Silence — glide down like a bird coasting, capped at GLIDE_MAX_SPEED.
-      // Keep a little lift on release, without carrying a fast climb through a breath.
-      birdVY = Math.max(birdVY, -80);
-      birdVY += GRAVITY * dt;
-      birdVY = Math.min(birdVY, GLIDE_MAX_SPEED);
+      // Silence — glide down like a bird coasting. Every part is gradual: a leftover climb
+      // fades out, gravity fades in, air drag levels the fall off at GLIDE_MAX_SPEED, and
+      // the bird slows as it nears the floor instead of stopping dead on it.
+      glideSeconds += dt;
+      if (birdVY < 0) birdVY *= Math.exp(-dt / GLIDE_CLIMB_FADE_SECONDS);
+      const fade = Math.min(1, glideSeconds / GLIDE_EASE_SECONDS), ease = fade * fade * (3 - 2 * fade);
+      const drag = 1 - Math.min(1, Math.max(0, birdVY) / GLIDE_MAX_SPEED) ** 2;
+      birdVY += GRAVITY * ease * drag * dt;
+      const room = PLAY_BOT - BIRD_R - birdY;
+      birdVY = Math.min(birdVY, GLIDE_MAX_SPEED, Math.max(12, room * GLIDE_LANDING_RATE));
       if (micReady) {
         setMicIndicator('ready');
         micStatus.textContent = '🎤 Mic ready — sing!';
@@ -3516,9 +3586,11 @@ function gameLoop(ts) {
     // Bird angle and wings — tilt driven by actual on-screen movement, not just velocity,
     // so mic-controlled climbs/dives visibly bank the bird instead of staying level.
     const actualDy = dt > 0 ? (birdY - prevBirdY) / dt : 0;
-    const targetAngle = Math.max(-0.4, Math.min(0.5, actualDy * 0.002));
-    birdAngle += (targetAngle - birdAngle) * (1 - Math.exp(-dt / 0.075));
-    birdWingPhase += dt * (isSinging ? 12 : 4);
+    // The tilt saturates softly and the wingbeat eases, so neither flicks on a note change.
+    const targetAngle = 0.45 * Math.tanh(actualDy / 450);
+    birdAngle += (targetAngle - birdAngle) * (1 - Math.exp(-dt / 0.11));
+    wingRate += ((isSinging ? 12 : 4) - wingRate) * (1 - Math.exp(-dt / 0.25));
+    birdWingPhase += dt * wingRate;
 
     // Scroll backgrounds at different speeds
     updateFlightSpeed(dt);

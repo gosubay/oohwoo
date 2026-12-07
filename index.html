@@ -408,6 +408,8 @@
       <div style="margin-top:10px;width:280px;pointer-events:all;">
         <button id="btnDebugRecord" class="btn secondary" style="font-size:12px;padding:7px 18px;width:100%;">⏺ Record 10s Debug Log</button>
         <div id="debugRecordStatus" style="font-size:11px;color:#95d5b2;font-family:monospace;text-align:center;min-height:16px;margin-top:4px;"></div>
+        <div id="buildLabel" style="font-size:11px;color:rgba(255,255,255,0.6);font-family:monospace;text-align:center;margin-top:2px;">Version —</div>
+        <button id="btnFlightLogMain" class="btn secondary" style="display:none;font-size:12px;padding:7px 18px;width:100%;margin-top:6px;">⬇ Save last flight log</button>
       </div>
       <!-- Social links -->
       <div style="margin-top:16px;display:flex;gap:10px;pointer-events:all;">
@@ -564,6 +566,7 @@
       <div id="performanceReport" style="font-size:14px;line-height:1.5;text-align:center;margin-bottom:12px;"></div>
       <p id="completeComfortMessage">Adjust your next attempt</p><div class="range-actions"><button class="btn secondary" id="completeTooHigh">Too high ↓</button><button class="btn secondary" id="completeTooLow">Too low ↑</button></div>
       <button class="btn" id="btnPlayAgain">Play Again</button>
+      <button class="btn secondary" id="btnFlightLog" style="display:none;font-size:12px;padding:6px 14px;">⬇ Save flight log</button>
       <button class="btn secondary" id="btnMenu2">Song Select</button>
     </div>
 
@@ -1772,6 +1775,9 @@ const screens = {
 };
 function showScreen(name) {
   if (typingRun && !['game','pause'].includes(name)) stopTypingGame();
+  if (flightLog && !['game','pause'].includes(name)) {
+    finishFlightLog(state === 'complete' ? 'song-complete' : state === 'dead' ? 'game-over' : 'left-early');
+  }
   Object.keys(screens).forEach(k => screens[k].classList.add('hidden'));
   screens[name].classList.remove('hidden');
   fsScreenName = name;
@@ -3061,6 +3067,94 @@ window.addEventListener('blur', () => {
   lastSingMs = -Infinity;
 });
 
+// ============================================================
+// VERSION LABEL + FLIGHT RECORDER
+// ============================================================
+// GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
+// Change it with every change to the game: the date, then a counter for that day.
+const GAME_BUILD = '2026-12-07.2';
+// Every sung run records what the pitch reader heard and what the bird did, one row per frame
+// (numbers only, never sound). Started from start-game.bat, the run saves itself into
+// debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.
+const FLIGHT_LOG_COLUMNS = ['ms', 'songTime', 'hz', 'confidence', 'rms', 'reader', 'trusted', 'singing',
+  'heard', 'target', 'birdY', 'birdVY', 'noteMidi', 'centsOff', 'register', 'combo', 'speed', 'input'];
+const FLIGHT_READER_CODES = ['voiced', 'quiet', 'aperiodic', 'out-of-range'];
+const FLIGHT_INPUT_CODES = ['none', 'mic', 'keys', 'touch'];
+const FLIGHT_LOG_MAX_FRAMES = 30000; // about 8 minutes at 60 frames a second
+let flightLog = null, lastFlightLog = null, flightLogStartMs = 0, flightLogSaved = '';
+function startFlightLog() {
+  if (flightLog) finishFlightLog('restarted');
+  const play = songPlay(currentSong);
+  flightLogStartMs = performance.now();
+  flightLog = { build: GAME_BUILD, startedAt: new Date().toISOString(), song: currentSong, part: play.label,
+    keyShift: songShift(currentSong), tonicMidi: play.tonicMidi, laneWindow: laneWindow(), scoring: scoringMode,
+    micEnabled, micReady, mic: micTiming, userAgent: navigator.userAgent,
+    screen: [window.innerWidth, window.innerHeight, window.devicePixelRatio || 1],
+    columns: FLIGHT_LOG_COLUMNS, readerCodes: FLIGHT_READER_CODES, inputCodes: FLIGHT_INPUT_CODES,
+    notes: pipeSchedule.map(n => [n.t, n.end ?? null, n.midi ?? null, n.ratio, n.lyric]), frames: [] };
+}
+function recordFlightFrame(now, rawPitch, trusted, singing, input) {
+  if (!flightLog || flightLog.frames.length >= FLIGHT_LOG_MAX_FRAMES) return;
+  const round = (value, digits) => Number.isFinite(value) ? +value.toFixed(digits) : null;
+  const voiced = rawPitch > 0, fromReader = pitchReading.frequency === rawPitch;
+  const note = melodyNoteAt(gameTime);
+  const inNote = note && gameTime >= note.t && gameTime < (note.end ?? note.t + NOTE_LATE_SECONDS);
+  const reader = FLIGHT_READER_CODES.indexOf(pitchReading.reason);
+  flightLog.frames.push([round(now - flightLogStartMs, 1), round(gameTime, 3), voiced ? round(rawPitch, 1) : 0,
+    fromReader ? round(pitchReading.confidence, 3) : null, fromReader ? round(pitchReading.rms, 4) : null,
+    reader < 0 ? pitchReading.reason : reader, trusted ? 1 : 0, singing ? 1 : 0,
+    round(pitchRatioSmooth, 4), round(flightRatioFiltered, 4), round(birdY, 1), round(birdVY, 0),
+    inNote && Number.isFinite(note.midi) ? note.midi + flightLog.keyShift : null,
+    voiced ? round(flightPitch.cents, 0) : null, registerOffset, combo, round(flightSpeed, 3), input]);
+}
+function finishFlightLog(endedBy) {
+  if (!flightLog) return;
+  const log = flightLog;
+  flightLog = null;
+  if (log.frames.length < 30) return; // under half a second: nothing worth keeping
+  const gaps = log.frames.slice(1).map((frame, i) => frame[0] - log.frames[i][0]).sort((a, b) => a - b);
+  Object.assign(log, { endedBy, score, bestCombo, judgements: { ...judgementCounts },
+    frameMs: { typical: gaps[gaps.length >> 1], slow: gaps[Math.floor(gaps.length * .95)], worst: gaps[gaps.length - 1] } });
+  lastFlightLog = log;
+  flightLogSaved = '';
+  updateFlightLogUI();
+  try {
+    const here = typeof location === 'undefined' ? '' : location.hostname;
+    if (typeof fetch !== 'function' || !['localhost', '127.0.0.1', '[::1]'].includes(here)) {
+      console.log('[flight-log] kept in memory; use "Save flight log" to download it');
+      return;
+    }
+    fetch('debug/flight-log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(log) })
+      .then(async response => {
+        flightLogSaved = response.ok ? await response.text() : '';
+        console.log(response.ok ? `[flight-log] saved as ${flightLogSaved}` : `[flight-log] not saved (server said ${response.status})`);
+        updateFlightLogUI();
+      })
+      .catch(error => console.log('[flight-log] not saved:', error.message));
+  } catch (error) { console.log('[flight-log] not saved:', error.message); }
+}
+function updateFlightLogUI() {
+  const text = flightLogSaved ? '✓ Flight log saved' : '⬇ Save flight log';
+  for (const id of ['btnFlightLog', 'btnFlightLogMain']) {
+    const button = document.getElementById(id);
+    button.style.display = lastFlightLog ? '' : 'none';
+    button.textContent = id === 'btnFlightLogMain' && !flightLogSaved ? '⬇ Save last flight log' : text;
+  }
+}
+function downloadFlightLog() {
+  if (!lastFlightLog) return;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(lastFlightLog)], { type: 'application/json' }));
+  link.download = `oohwoo-flight-${lastFlightLog.startedAt.replace(/[:.]/g, '-')}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+document.getElementById('buildLabel').textContent = 'Version ' + GAME_BUILD;
+document.getElementById('btnFlightLog').addEventListener('click', downloadFlightLog);
+document.getElementById('btnFlightLogMain').addEventListener('click', downloadFlightLog);
+
 function startGame(song) {
   scoringMode = Object.hasOwn(SCORING_MODES, scoringSelect.value) ? scoringSelect.value : 'strict';
   scoreDisplay.title = SCORING_MODES[scoringMode].name;
@@ -3095,6 +3189,7 @@ function startGame(song) {
   lastSingMs = -Infinity;
   pendingJumpRatio = null;
   pendingJumpSince = null;
+  startFlightLog();
   birdX = micEnabled ? BIRD_X_MIC : BIRD_X_KEY;
   bgOffset1 = bgOffset2 = bgOffset3 = 0;
   showScreen('game');
@@ -3487,7 +3582,7 @@ function gameLoop(ts) {
     const rawRatio = singingToRatio(rawPitch);
     const now = performance.now();
     const wasSilent = now - lastSingMs >= MIC_GRACE_MS;
-    let freshAttack = false;
+    let freshAttack = false, pitchTrusted = false;
     if (rawPitch > 0) {
       // Flight height: the sung pitch with a gradual pull onto the note line.
       const flightRatio = flightPitch.fresh ? softAssistRatio(dt, wasSilent) : rawRatio;
@@ -3504,6 +3599,7 @@ function gameLoop(ts) {
         pendingJumpRatio = flightRatio;
         trusted = now - pendingJumpSince >= (!sure ? UNSURE_CONFIRM_MS : wasSilent ? 0 : OCTAVE_JUMP_MS);
       }
+      pitchTrusted = trusted;
       if (trusted) {
         freshAttack = wasSilent;
         pitchRatioSmooth = flightRatio;
@@ -3591,6 +3687,7 @@ function gameLoop(ts) {
     birdAngle += (targetAngle - birdAngle) * (1 - Math.exp(-dt / 0.11));
     wingRate += ((isSinging ? 12 : 4) - wingRate) * (1 - Math.exp(-dt / 0.25));
     birdWingPhase += dt * wingRate;
+    recordFlightFrame(now, rawPitch, pitchTrusted, micSinging, keyActive ? 2 : touchActive ? 3 : micSinging ? 1 : 0);
 
     // Scroll backgrounds at different speeds
     updateFlightSpeed(dt);

@@ -37,7 +37,7 @@ start-game.bat
 Or start a local server manually:
 
 ```bash
-python -m http.server 8080
+python tools/serve.py 8080
 ```
 
 Then open:

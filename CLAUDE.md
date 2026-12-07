@@ -11,14 +11,17 @@ Everything lives in one file: `index.html`.
 ## Running it
 
 ```bat
-start-game.bat          # double-click: starts Python server + opens browser
+start-game.bat          # double-click: starts the local server (tools/serve.py) + opens browser
 ```
 
 Or manually:
 ```bash
-python -m http.server 8080
+python tools/serve.py 8080
 # then open http://localhost:8080/index.html
 ```
+
+Use `tools/serve.py`, not `python -m http.server`: it stops the browser showing an old saved copy of
+the game, and it saves each run's flight log (see "Version label and flight recorder").
 
 **Must use `localhost` — `file://` blocks microphone access in Chrome.**
 
@@ -77,6 +80,24 @@ frame.** Constants live near `GRAVITY`. Test: `node tests/flight-feel.cjs`.
   the bird moves twice as far per cent of pitch there. Changing that would move every note on screen.
 - Not verified on a phone: the game clock follows the audio clock. On this PC it is steady (under 1 ms of
   jitter); a phone with a coarse audio clock could still make notes stutter sideways.
+
+## Version label and flight recorder (added 2026-12-07)
+
+- **Rule: change `GAME_BUILD` in `index.html` with every change to the game** (date, then a counter for
+  that day, e.g. `2026-12-07.2`). The main menu shows it as "Version ...", so Galvin can tell which
+  version he is playing, and every flight log carries it.
+- Every sung run records one row per frame: what the pitch reader heard (pitch, confidence, loudness,
+  why it was silent), whether the bird believed it, the target, the bird's height and speed, the note
+  that was due, combo and speed tier. Numbers only, never sound. Code under `// VERSION LABEL + FLIGHT
+  RECORDER`; columns are `FLIGHT_LOG_COLUMNS`.
+- The log closes when the player leaves the game screen (song complete, or leaving early). Opened from
+  `start-game.bat`, it saves itself to `debug-logs/flight-<date>-<time>.json` (gitignored, newest 40
+  kept) and the console prints `[flight-log] saved as ...`. Online there is no upload: the
+  "Save flight log" button on the results screen and main menu downloads the same file.
+- **When Galvin reports a feel problem, read the newest log before asking him anything:**
+  `node tools/flight-report.cjs` (add a file name and two song times to list those frames).
+- `tools/serve.py` only answers this computer (127.0.0.1) and refuses logs from any other website.
+- Tests: `node tests/flight-log.cjs`.
 
 ## Song charts (rule set 2026-10-02)
 

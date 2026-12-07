@@ -14,3 +14,6 @@ C*ClaudeCodeOohWoolyrics_raw.txt
 
 # Python bytecode
 __pycache__/
+
+# Flight logs saved by tools/serve.py while playing locally
+debug-logs/

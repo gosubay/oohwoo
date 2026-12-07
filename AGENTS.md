@@ -11,14 +11,17 @@ Everything lives in one file: `index.html`.
 ## Running it
 
 ```bat
-start-game.bat          # double-click: starts Python server + opens browser
+start-game.bat          # double-click: starts the local server (tools/serve.py) + opens browser
 ```
 
 Or manually:
 ```bash
-python -m http.server 8080
+python tools/serve.py 8080
 # then open http://localhost:8080/index.html
 ```
+
+Use `tools/serve.py`, not `python -m http.server`: it stops the browser showing an old saved copy of
+the game, and it saves each run's flight log (see "Version label and flight recorder").
 
 **Must use `localhost` — `file://` blocks microphone access in Chrome.**
 

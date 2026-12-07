@@ -2,6 +2,19 @@
 
 Last updated: 2026-12-07 (SGT)
 
+## Version label + flight recorder (2026-12-07)
+
+- Galvin played locally after the smoothing fix and reported "very unstable". It could not be told which
+  version he had played (the old launcher let the browser reuse a saved copy) or what his microphone run
+  looked like. Both gaps are now closed; the instability itself is **not diagnosed yet**.
+- Main menu shows "Version 2026-12-07.2" (`GAME_BUILD`, bump it with every game change).
+- `start-game.bat` now runs `tools/serve.py`: no stale copies, and every run saves itself to
+  `debug-logs/`. Read it with `node tools/flight-report.cjs`. Online: "Save flight log" downloads it.
+- Checked: all `tests/*.cjs` pass (new `flight-log.cjs`); a real-browser run with a simulated singer
+  saved its log and the report read it back; the server refuses logs from other websites.
+- **Next: Galvin plays one song from `start-game.bat` (menu must say Version 2026-12-07.2), then read the
+  newest log and fix what it shows.** Nothing has been tested with a real microphone or a phone.
+
 ## Bird movement smoothing (2026-12-07)
 
 - Galvin's playtest feedback: movement not smooth, wonky on note changes, no smooth transition into the

@@ -229,3 +229,26 @@ installed on this PC; Whisper large-v3 is cached locally and uses the GPU).
 Pre-existing untracked files from earlier sessions (`batch_transcribe.py`, `transcribe_song.py`,
 `separate_vocals.py`, `lyrics_raw.txt`, `transcriptions/`, `tools/catalogue-review.html`) and the
 modified `docs/step4-synthetic.json`. The earlier handover says to preserve them, not bulk-stage.
+
+## Jingle Bells low score: investigation in progress (2026-12-08, no game code changed)
+
+Run: `debug-logs/flight-20261208-002746.json` (Melody practice, build 2026-12-08.1, score 26.1, 59 of 98 Miss).
+Findings so far, from the log replayed note by note (no game code changed, nothing committed):
+
+- No clock offset. Voice starts a median 8 ms before the chart note (Twinkle -42 ms, Humpty +49 ms).
+- About 20 Misses: no voice reached the reader at all (2.6-4.1 s, 28.7-29.6 s, 31.1-33.5 s, 37.4-38.3 s, 38.9 s).
+- About 15 Misses: sung 1 to 4 semitones off (mostly 9.2-14.3 s). At 8.9-10.4 s he sang G G F D E; the chart
+  has six notes G A G F D E. Checked: the chart follows its score exactly (`docs/carol-scores/jinglebells.abc`,
+  bar `G3 e | fe dB | c4`, an instrumental setting with a pickup and a neighbour note). The commonly sung
+  tune is five notes (`G3 z | ee dB | c4`), which is what he sang. Not changed: which version to chart is
+  Galvin's call. Recommended: the five-note sung version (edit the .abc, rebuild with
+  `tools/build-carol-practice.py`, which also regenerates the piano audio).
+- The rest: in tune, but notes are 0.3 s long, he sings them short (about 150 ms) and up to 100 ms early or
+  late, so too little of the note window is covered (strict grading needs 35% for Good).
+- UNPROVEN suspicion, check next: the microphone is opened with `echoCancellation: true` (`initMic`). The
+  browser may be muting his voice when he sings the same notes the speakers play. Pattern at 31-33 s: "Jin-"
+  heard, "-gle bells" silent, twice. It could also explain the faint first 40 s of the Twinkle run.
+  Test: one run with headphones, or a build with echo cancellation off, then compare loudness in the log.
+  Asked Galvin (2026-12-08) for one Jingle Bells run on the PC with headphones; test runs belong on the PC
+  because only `start-game.bat` saves the flight log by itself.
+- Scratch analysers (may be gone): `notes.cjs`, `trace.cjs`, `onset.cjs` in the session scratchpad.

@@ -313,6 +313,18 @@
     color: rgba(255,255,255,0.6);
     pointer-events: none;
   }
+  /* Faint-voice hint: the same line, made easy to notice. */
+  #micStatus.faint {
+    left: 50%; right: auto; bottom: 14px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    color: #FFD166;
+    font-size: 15px;
+    font-weight: bold;
+    background: rgba(0,0,0,.7);
+    padding: 3px 12px;
+    border-radius: 12px;
+  }
   #pitchFeedback {
     position: absolute;
     bottom: 44px;
@@ -2280,6 +2292,38 @@ function voiceMatchesTarget(freq, ratio, songKey = currentSong, midi = undefined
     ((Number.isFinite(midi) ? midi : songTonicMidi(songKey) + melodySemitones(ratio)) + songShift(songKey))) * 100 <= ASSIST_CENTS;
 }
 
+// FAINT VOICE HINT. When the voice reaches the microphone too quietly, the reader loses it for a
+// third to a half of every note and mishears the rest, so the bird sags and wanders whatever the
+// flight rules do. The only cure is at the player's end, so the game says so.
+// Loudness is the reader's own measure (0 to 1). Owner's run of 2026-12-08: 0.03 while it misread,
+// 0.47 once it read cleanly. These limits come from that one PC microphone.
+const FAINT_RMS = 0.05; // steady voice below this: show the hint
+const FAINT_CLEAR_RMS = 0.08; // and above this: hide it again (the gap stops it flickering)
+const FAINT_SMOOTH_SECONDS = 1.5; // loudness is averaged over about this much singing
+const FAINT_MIN_VOICE_SECONDS = 1; // singing heard for this long before the game judges it
+const FAINT_FORGET_MS = 4000; // no voice for this long: the hint goes away
+let voiceLevel = null, voiceLevelSeconds = 0, voiceLevelLastMs = -Infinity, faintVoice = false, faintVoiceMs = 0;
+function resetVoiceLevel() {
+  voiceLevel = null; voiceLevelSeconds = 0; voiceLevelLastMs = -Infinity; faintVoice = false; faintVoiceMs = 0;
+}
+function updateVoiceLevel(dt, now) {
+  // Once the last note is over there is nothing left to sing, so nothing to advise.
+  const lastNote = pipeSchedule.at(-1);
+  if (lastNote && gameTime > (lastNote.end ?? lastNote.t + NOTE_LATE_SECONDS)) { voiceLevel = null; voiceLevelSeconds = 0; }
+  else if (micEnabled && micReady && pitchReading.voiced && Number.isFinite(pitchReading.rms)) {
+    voiceLevel = voiceLevel === null ? pitchReading.rms :
+      voiceLevel + (pitchReading.rms - voiceLevel) * (1 - Math.exp(-dt / FAINT_SMOOTH_SECONDS));
+    voiceLevelSeconds += dt; voiceLevelLastMs = now;
+  }
+  const was = faintVoice;
+  // After a long gap the old average says nothing about the next phrase: measure afresh.
+  if (voiceLevel !== null && now - voiceLevelLastMs > FAINT_FORGET_MS) { voiceLevel = null; voiceLevelSeconds = 0; }
+  if (voiceLevel === null) faintVoice = false;
+  else if (voiceLevelSeconds >= FAINT_MIN_VOICE_SECONDS) faintVoice = voiceLevel < (faintVoice ? FAINT_CLEAR_RMS : FAINT_RMS);
+  if (faintVoice) faintVoiceMs += dt * 1000;
+  if (faintVoice !== was) console.log(`[mic-level] ${faintVoice ? 'voice is faint, hint shown' : 'hint hidden'} at song time ${gameTime.toFixed(1)}s (loudness ${voiceLevel === null ? '-' : voiceLevel.toFixed(3)})`);
+}
+
 function updatePitchFeedback(freq, keyActive = false, touchActive = false) {
   const feedback = document.getElementById('pitchFeedback');
   const note = melodyNoteAt(gameTime);
@@ -2290,6 +2334,8 @@ function updatePitchFeedback(freq, keyActive = false, touchActive = false) {
   noteHint.textContent = active ? `Sing ${SOLFEGE[laneIndex(note.ratio)]} · ${freqToNoteName(hzOf(targetMidi))}` :
     warmingUp ? 'Warm up · sing high or low' : 'Listen · breathe';
   feedback.style.color = 'white';
+  const faint = faintVoice && micEnabled && micReady && !keyActive && !touchActive;
+  micStatus.classList.toggle('faint', faint);
   if (keyActive || touchActive) {
     feedback.textContent = 'Enable your mic for singing feedback';
     return; // Keyboard/touch input is not a detected sung note.
@@ -2297,6 +2343,7 @@ function updatePitchFeedback(freq, keyActive = false, touchActive = false) {
   const voiced = micEnabled && micReady && Number.isFinite(freq) && freq > 0 && trackedMidi !== null;
   micStatus.textContent = voiced ? `🎤 You: ${freqToNoteName(freq)}` :
     micEnabled && micReady ? '🎤 You: — · No steady note' : '🎤 Mic off · use Mic ON to sing';
+  if (faint) micStatus.textContent = '🎤 Too quiet · sing louder or closer to the mic';
   if (!active) feedback.textContent = warmingUp ? (voiced ? 'Try higher and lower notes' : 'Sing to try your wings') : 'Listen · breathe';
   else if (!voiced) feedback.textContent = 'Sing the guide note';
   else {
@@ -3129,7 +3176,7 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2026-12-08.1';
+const GAME_BUILD = '2026-12-08.2';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.
@@ -3171,7 +3218,7 @@ function finishFlightLog(endedBy) {
   flightLog = null;
   if (log.frames.length < 30) return; // under half a second: nothing worth keeping
   const gaps = log.frames.slice(1).map((frame, i) => frame[0] - log.frames[i][0]).sort((a, b) => a - b);
-  Object.assign(log, { endedBy, score, bestCombo, judgements: { ...judgementCounts },
+  Object.assign(log, { endedBy, score, bestCombo, judgements: { ...judgementCounts }, faintHintMs: Math.round(faintVoiceMs),
     frameMs: { typical: gaps[gaps.length >> 1], slow: gaps[Math.floor(gaps.length * .95)], worst: gaps[gaps.length - 1] } });
   lastFlightLog = log;
   flightLogSaved = '';
@@ -3248,6 +3295,7 @@ function startGame(song) {
   pendingJumpRatio = null;
   pendingJumpSince = null;
   resetOvertoneGuard();
+  resetVoiceLevel();
   startFlightLog();
   birdX = micEnabled ? BIRD_X_MIC : BIRD_X_KEY;
   bgOffset1 = bgOffset2 = bgOffset3 = 0;
@@ -3641,6 +3689,7 @@ function gameLoop(ts) {
     const now = performance.now();
     // An overtone of the note already being sung is read as that note (see OVERTONE GUARD).
     const rawPitch = guardOvertone(heardPitch, now, dt * 1000);
+    updateVoiceLevel(dt, now);
     const rawRatio = singingToRatio(rawPitch);
     const wasSilent = now - lastSingMs >= MIC_GRACE_MS;
     let freshAttack = false, pitchTrusted = false;

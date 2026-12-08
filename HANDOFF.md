@@ -2,6 +2,18 @@
 
 Last updated: 2026-12-07 (SGT)
 
+## Faint-voice hint (2026-12-08, build 2026-12-08.2)
+
+- Galvin approved it ("Yes, add it"). When his voice is too faint for the reader, the microphone line on
+  the gameplay screen turns amber: "Too quiet · sing louder or closer to the mic". Details and limits in
+  CLAUDE.md, "Faint-voice hint". Test `node tests/voice-level.cjs`.
+- Automatically checked: tests, replay of his three runs, and seen on screen in a browser with a simulated
+  faint voice. **Not yet seen by Galvin; limits not checked on a phone.**
+- He also played Jingle Bells (Melody practice) on 2026-12-08.1 before this build:
+  `debug-logs/flight-20261208-002746.json`, score 26.1, 59 of 98 notes missed. The overtone guard worked
+  (62 readings corrected) and the bird moved smoothly, but his voice was only heard for 49% of the time a
+  note was due (reader: unclear 25%, silent 26%). Not investigated yet: fast song, short notes.
+
 ## Overtone guard after Galvin's first real-mic runs (2026-12-08, build 2026-12-08.1)
 
 - Galvin played Twinkle and Humpty Dumpty (Full song) on build 2026-12-07.2 and said it was still very

@@ -39,6 +39,7 @@ if (C.guard !== undefined) {
 }
 const rms = voiced.map(f => f[C.rms]).filter(Number.isFinite);
 if (rms.length) console.log(`loudness when voiced: typical ${q(rms, .5)}, quiet end ${q(rms, .1)} (for scale: the faint first half of the 2026-12-08 Twinkle run read about 0.03 and misread often, the clean half 0.47)`);
+if (log.faintHintMs !== undefined) console.log(`"Too quiet" hint was on screen for ${(log.faintHintMs / 1000).toFixed(1)}s`);
 // Voice runs and gaps
 let runs = [], current = null;
 for (const f of F) { if (f[C.hz] > 0) { current ??= { start: f[C.songTime], frames: 0 }; current.frames++; current.end = f[C.songTime]; } else if (current) { runs.push(current); current = null; } }

@@ -36,6 +36,7 @@ function replayFlightLog(log) {
   }
   const replayed = JSON.parse(run('JSON.stringify(flightLog ?? lastFlightLog)'));
   replayed.score = run('typeof score==="number"?score:null');
+  replayed.faintHintMs = run('typeof faintVoiceMs==="number"?Math.round(faintVoiceMs):null') ?? replayed.faintHintMs;
   replayed.judgements = JSON.parse(run('JSON.stringify(typeof judgementCounts==="object"?judgementCounts:null)')) ?? replayed.judgements;
   return { replayed, played, problems };
 }
@@ -86,6 +87,8 @@ if (require.main === module) {
   row('bird travel in px over the run', a.travel, b.travel);
   row('direction changes while singing', a.flips, b.flips);
   row('score', log.score ?? '-', replayed.score ?? '-');
+  const hint = value => Number.isFinite(value) ? (value / 1000).toFixed(1) : '-';
+  row('seconds the "Too quiet" hint was on screen', hint(log.faintHintMs), hint(replayed.faintHintMs));
   console.log(`  judgements recorded ${JSON.stringify(log.judgements)}  now ${JSON.stringify(replayed.judgements)}`);
   console.log(`  swings recorded at: ${a.swings.join(', ') || 'none'}`);
   console.log(`  swings now at:      ${b.swings.join(', ') || 'none'}`);

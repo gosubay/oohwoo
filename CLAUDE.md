@@ -122,6 +122,25 @@ frame.** Constants live near `GRAVITY`. Test: `node tests/flight-feel.cjs`.
   40 s (misreads, voice lost 30-50% of each note) and at 0.47 afterwards (clean). `flight-report` prints it.
 - Tests: `node tests/flight-log.cjs`.
 
+## Faint-voice hint (added 2026-12-08, Galvin said "Yes, add it")
+
+- When the voice reaches the microphone too quietly, the pitch reader loses it for a third to a half of
+  every note and mishears the rest. No flight rule can fix that, so the game tells the player: the
+  microphone line at the bottom of the gameplay screen turns amber and reads
+  "🎤 Too quiet · sing louder or closer to the mic" (`#micStatus.faint`).
+- Code under `// FAINT VOICE HINT` (`updateVoiceLevel`, called every frame of `gameLoop`). Loudness is the
+  reader's own measure of the voiced readings (0 to 1), averaged over about `FAINT_SMOOTH_SECONDS = 1.5`
+  of singing. Shown below `FAINT_RMS = 0.05`, hidden again above `FAINT_CLEAR_RMS = 0.08`, never judged
+  before `FAINT_MIN_VOICE_SECONDS = 1` of singing, forgotten after `FAINT_FORGET_MS = 4000` without a
+  voice, off once the last note is over and while playing with keys or touch.
+- The limits come from one PC microphone (Galvin's Twinkle run: 0.03 while misreading, 0.47 clean).
+  **Not checked on a phone:** phone microphones may read quieter while still working, and the hint could
+  then show when it should not. Every flight log carries `faintHintMs` (how long the hint was up) and the
+  per-frame loudness, and the console logs `[mic-level] ...`, so the limits can be re-tuned from a real run.
+- Replaying his runs: shown from 11.9 s to 42.9 s in Twinkle (the faint part), 1.5 s to 4.4 s in Jingle
+  Bells, never in Humpty Dumpty.
+- Test: `node tests/voice-level.cjs`.
+
 ## Song charts (rule set 2026-10-02)
 
 - **Christmas practice exception (Galvin, 2026-10-10):** Galvin explicitly chose score-based

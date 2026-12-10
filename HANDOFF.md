@@ -240,9 +240,13 @@ Findings so far, from the log replayed note by note (no game code changed, nothi
 - About 15 Misses: sung 1 to 4 semitones off (mostly 9.2-14.3 s). At 8.9-10.4 s he sang G G F D E; the chart
   has six notes G A G F D E. Checked: the chart follows its score exactly (`docs/carol-scores/jinglebells.abc`,
   bar `G3 e | fe dB | c4`, an instrumental setting with a pickup and a neighbour note). The commonly sung
-  tune is five notes (`G3 z | ee dB | c4`), which is what he sang. Not changed: which version to chart is
-  Galvin's call. Recommended: the five-note sung version (edit the .abc, rebuild with
-  `tools/build-carol-practice.py`, which also regenerates the piano audio).
+  tune is five notes (`G3 z | ee dB | c4`), which is what he sang.
+  **Changed 2026-12-10 (Galvin: "Yes, change it"), build 2026-12-10.1:** the .abc now has the five-note
+  version, rebuilt with `python tools/build-carol-practice.py` (98 -> 97 notes, Short practice 47 -> 46; the
+  other five carols byte-identical). All `tests/*.cjs` pass; in the browser the menu shows Version
+  2026-12-10.1 and both parts carry 9.2:67 9.5:67 9.8:65 10.1:62 10.4:64. Not heard by anyone yet.
+  Replaying his old run on the new chart only moves 26.1 -> 26.4, because he was following the old piano
+  (he started the phrase on its pickup note at 8.9 s); a fresh run is the real test.
 - The rest: in tune, but notes are 0.3 s long, he sings them short (about 150 ms) and up to 100 ms early or
   late, so too little of the note window is covered (strict grading needs 35% for Good).
 - UNPROVEN suspicion, check next: the microphone is opened with `echoCancellation: true` (`initMic`). The

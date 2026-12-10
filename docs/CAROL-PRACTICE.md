@@ -22,12 +22,19 @@ Sources are checked into `docs/carol-scores/`; exact download URLs are in `sourc
 
 | Song | Source | Selection |
 | --- | --- | --- |
-| Jingle Bells | [John Chambers ABC](https://trillian.mit.edu/~jc/music/abc/program/xmas/Jingle_Bells_VC-A-32-3.abc) | Traditional verse and chorus; repeat and alternate endings expanded |
+| Jingle Bells | [John Chambers ABC](https://trillian.mit.edu/~jc/music/abc/program/xmas/Jingle_Bells_VC-A-32-3.abc) | Traditional verse and chorus; repeat and alternate endings expanded; one bar edited, see below |
 | Deck the Halls | [1927 Everyday Song Book transcription](https://trillian.mit.edu/~jc/music/book/EverydaySongBook/105_Deck_the_Hall.abc) | Historical melody; opening repeat expanded |
 | Silent Night | [Hymns and Carols MusicXML](https://www.hymnsandcarolsofchristmas.com/Hymns_and_Carols/XML/STILLE_NACHT.xml) | Explicit first melody staff; XML declares Public Domain |
 | We Wish You a Merry Christmas | [Thornton Rose / John Chambers ABC](https://trillian.mit.edu/~jc/music/abc/xmas/song/We_Wish_You_a_Merry_Christmas-G-16-wW.abc) | Traditional opening and good-tidings refrain |
 | Joy to the World | [Mutopia Antioch](https://www.mutopiaproject.org/ftp/HandelGF/antioch/) | Soprano from the combined upper-staff MIDI; LilyPond source declares Public Domain |
 | The First Noel | [Hymns and Carols MusicXML](https://www.hymnsandcarolsofchristmas.com/Hymns_and_Carols/XML/First_Nowell.xml) | First melody staff; Douglas D. Anderson transcription explicitly released to Public Domain |
+
+**Jingle Bells edit (Galvin, 2026-12-10, "Yes, change it"):** at "laughing all the way" the source is an
+instrumental setting with six notes (G A G F D E, bars `G3 e | fe dB | c4`). People sing five (G G F D E),
+and Galvin sang five on his 2026-12-08 run and missed the passage. The checked-in
+`docs/carol-scores/jinglebells.abc` now reads `G3 z | ee dB | c4` and says so in an `N:` line. It no longer
+matches the download URL exactly; do not re-download over it. Melody practice went from 98 to 97 notes and
+Short practice from 47 to 46; the piano audio follows because it is generated from the same notes.
 
 The ABC files retain their transcriber attribution. Only the historical melody is
 used, with transposition and a chosen practice tempo; no modern harmonization is used.

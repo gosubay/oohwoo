@@ -1,0 +1,25 @@
+# Serve only the game. Keep source recordings, tools, notes and local data private.
+/*
+!/index.html
+!/manifest.webmanifest
+!/assets/
+/assets/*
+!/assets/icons/
+/assets/icons/*
+!/assets/icons/apple-touch-icon.png
+!/assets/icons/icon-192.png
+!/assets/icons/icon-512.png
+!/assets/backgrounds/
+/assets/backgrounds/*
+!/assets/backgrounds/rainforest-far.png
+!/assets/backgrounds/rainforest-mid.png
+!/assets/backgrounds/rainforest-near.png
+!/assets/sprites/
+/assets/sprites/*
+!/assets/sprites/koel-cruise.png
+!/audio/
+/audio/*
+!/audio/*.mp3
+!/audio/comfort/
+/audio/comfort/*
+!/audio/comfort/twinkle-key-*.mp3

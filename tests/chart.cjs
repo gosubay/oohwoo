@@ -58,7 +58,10 @@ for (const voice of ['Low','Medium','High']) {
 }
 // Real game loop driven by backing clock at the beginning, middle and end at all frame rates.
 for(const fps of [30,60,120,144]){
- run(`backingCtx={currentTime:50,suspend(){this.suspended=true},resume(){this.suspended=false},close:()=>Promise.resolve()};backingStartTime=50;startGame('twinkle');keyRatio=-1;micEnabled=false;`);
+ run(`backingCtx={currentTime:50,state:'running',
+    suspend(){this.suspended=true;this.state='suspended'},
+    resume(){this.suspended=false;this.state='running'},
+    close(){this.state='closed';return Promise.resolve()}};backingStartTime=50;startGame('twinkle');keyRatio=-1;micEnabled=false;`);
  const original=run('JSON.stringify(pipeSchedule.map(n=>[n.t,n.end,n.spawnTime]))');
  for(const audioTime of [10.33,24.03,38.66,39.89,40.59]){
    run(`backingCtx.currentTime=50+${audioTime};gameLoop(1000+${audioTime}*1000+1000/${fps})`);

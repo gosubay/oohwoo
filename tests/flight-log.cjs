@@ -33,6 +33,7 @@ assert.equal(run('flightLog.frames.length'),90);
 run('state="select";showScreen("select")');
 assert.equal(run('flightLog'),null);
 assert.equal(run('lastFlightLog.endedBy'),'left-early');
+assert.equal(run('lastFlightLog.noteGrades'),undefined,'partial runs have no invented final grades');
 assert.equal(run('lastFlightLog.build'),run('GAME_BUILD'));
 assert.equal(run('lastFlightLog.song'),'twinkle');assert.equal(run('lastFlightLog.notes.length'),42);
 assert.ok(run('lastFlightLog.frameMs.typical')>16&&run('lastFlightLog.frameMs.typical')<17.5);
@@ -44,6 +45,9 @@ run('showScreen("main")');assert.equal(posts.length,1,'sent once only');
 run(`startGame('twinkle');lastTime=${now}`);
 for(let f=1;f<=40;f++){now+=1000/60;run(`gameLoop(${now})`)}
 run('songComplete()');assert.equal(run('lastFlightLog.endedBy'),'song-complete');
+assert.equal(run('lastFlightLog.noteGrades.length'),42);
+assert.ok(run('lastFlightLog.noteGrades.every((g,i)=>g===noteJudgements[i].result.name)'),
+  'full logs keep exact final grades in chart order');
 assert.ok(run('Number.isFinite(lastFlightLog.score)&&typeof lastFlightLog.judgements.Miss==="number"'));
 run(`startGame('twinkle');lastTime=${now}`);now+=16;run(`gameLoop(${now})`);
 const kept=run('lastFlightLog.startedAt');run('state="select";showScreen("select")');

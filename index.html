@@ -389,11 +389,11 @@
   #screenMain .title {font-size:49px;white-space:nowrap}
   #screenMain .subtitle {margin-bottom:14px}
   #btnCompare {font-size:18px;padding:10px 24px;width:260px;min-height:66px}
-  #screenCompare {padding:42px 18px 12px;background:rgba(3,28,23,.93);gap:12px}
+  #screenCompare {padding:44px 18px 12px;background:rgba(3,28,23,.93);gap:10px}
   #screenCompare h2 {font-size:32px;color:#ffe385}
   #screenCompare p {font-size:19px;line-height:1.25;color:#d1f6e2}
   .compare-options {display:flex;width:100%;gap:8px}
-  #compareViews {flex-direction:column}
+  #compareViews {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
   #screenCompare button, #comparePads button, #btnSongPause {
     min-height:68px;padding:7px 10px;flex:1;pointer-events:auto;cursor:pointer;
     border:2px solid #68ae96;border-radius:14px;background:#153e37;color:white;
@@ -405,12 +405,28 @@
   }
   #screenCompare button:focus-visible, #comparePads button:focus-visible, #btnSongPause:focus-visible {outline:3px solid white;outline-offset:2px}
   #screenCompare button:disabled {opacity:.6}
-  #compareViews > button {text-align:left;padding-left:20px}
+  #compareViews > button {padding:5px 3px;min-height:60px}
+  #compareViews > .arcade-choice {
+    grid-column:1/-1;text-align:left;min-height:70px;padding:8px 10px;
+    display:flex;align-items:center;gap:10px;
+  }
+  .arcade-choice b {
+    display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:50%;
+    color:#163d34;background:#99edc4;font-size:22px;
+  }
+  .arcade-choice[aria-pressed=true] b {color:#ffecac;background:#153e37}
+  #screenCompare .arcade-choice small {font-size:16px}
   #compareMotion[hidden] {display:none}
-  #compareMotion {gap:6px}
-  #compareMotion button {padding:7px 4px;min-width:0}
+  #compareMotion {gap:6px;grid-column:1/-1}
+  #compareMotion button {min-height:60px;padding:5px 4px;min-width:0}
   #compareMotion button[aria-pressed=true] {background:#95edbb;border-color:#95edbb;box-shadow:inset 0 -5px #55b889}
-  #compareResult {min-height:70px;display:flex;align-items:center;text-align:center}
+  #screenCompare #compareResult {font-size:18px;min-height:69px;display:flex;align-items:center;text-align:center}
+  #compareLog {align-items:center}
+  #compareLog[hidden], #compareSave[hidden] {display:none}
+  #compareLog label {display:flex;align-items:center;gap:9px;flex:1;text-align:left;cursor:pointer;color:#e3fff0;font-size:17px;min-height:52px;pointer-events:auto}
+  #compareRecord {height:24px;width:24px;accent-color:#95edbb}
+  #compareLog small {display:block;color:#c0ddce;font-size:15px}
+  #screenCompare #compareSave {flex:none;font-size:16px;padding:5px 10px;min-height:52px}
   #screenCompare #compareStart {background:#95edbb;color:#12362f;flex:2}
   #screenCompare #compareStart small {font-size:16px}
   #btnSongPause {position:absolute;top:40px;right:8px;min-width:76px;padding:4px;font-size:18px;background:#12362f}
@@ -428,6 +444,18 @@
   }
   #compareCue {top:114px}
   #compareNext {color:#c2f6e1;font-size:19px}
+  #compareShield {display:none}
+  .arcade #compareCue {padding-right:102px}
+  .arcade #compareShield {
+    position:absolute;display:flex;align-items:center;justify-content:center;gap:5px;
+    right:9px;top:50%;transform:translateY(-50%);width:89px;height:42px;
+    background:#15483f;color:#94f2c7;font-size:16px;border-radius:10px;
+  }
+  #compareShield svg {width:21px;height:25px}
+  #compareShield.charging {color:#d2ddd9;background:#274544}
+  #compareShield.charging svg path + path {display:none}
+  .arcade #compareGrade[data-reward=gold] {color:#ffe279}
+  .arcade #compareGrade[data-reward=saved] {color:#9feaff}
   #compareFeedback {bottom:158px;color:#ffeb99;font-size:20px}
   #guidedChimes {display:none}
   .guided #compareFeedback {right:109px;min-height:68px}
@@ -594,24 +622,30 @@
 
     <section id="screenCompare" class="screen hidden" aria-labelledby="compareTitle">
       <h2 id="compareTitle">Compare flights</h2>
-      <p>Sing higher to fly up, lower to dive.<br>Collect coins as the notes play.</p>
+      <p>Sing higher to climb, lower to dive.</p>
       <div class="compare-options" role="group" aria-label="Song">
         <button data-piece="twinkle">Twinkle<small>Quick play · 41s</small></button>
         <button data-piece="jinglebells">Jingle Bells<small>Refrain · 22s</small></button>
       </div>
       <div id="compareViews" class="compare-options" role="group" aria-label="Flight view">
-        <button data-view="A">A · Classic<small>Follow the gold coins.</small></button>
-        <button data-view="B" aria-controls="compareMotion">B · Guided flight<small>Try three ways to steer the bird.</small></button>
+        <button data-view="C1" class="arcade-choice"><b>C1</b><span>Forgiving flight<small>Sing close to catch. Aim for gold.</small></span></button>
+        <button data-view="C2" class="arcade-choice"><b>C2</b><span>Melody flight<small>Start in your key. Follow the tune.</small></span></button>
+        <button data-view="A">A<small>Classic</small></button>
+        <button data-view="B" aria-controls="compareMotion">B<small>Guided flight</small></button>
+        <button data-view="D">D<small>Pitch lanes</small></button>
         <div id="compareMotion" class="compare-options" role="group" aria-label="Guided flight movement" hidden>
           <button data-motion="B1">B1<small>Original</small></button>
           <button data-motion="B2">B2<small>Arcade</small></button>
           <button data-motion="B3">B3<small>Direct</small></button>
         </div>
-        <button data-view="D">D · Karaoke lanes<small>Match the bars with your pitch line.</small></button>
       </div>
       <div class="compare-options" role="group" aria-label="Input">
         <button data-input="practice">Practice<small>Touch or keys</small></button>
         <button data-input="voice">Sing<small>Use microphone</small></button>
+      </div>
+      <div class="compare-options" id="compareLog" hidden>
+        <label><input type="checkbox" id="compareRecord" autocomplete="off"><span>Keep pitch log<small>On device · no audio or upload</small></span></label>
+        <button id="compareSave" hidden>Save log</button>
       </div>
       <p id="compareResult" role="status"></p>
       <div class="compare-options">
@@ -643,7 +677,13 @@
       </div>
       <button id="btnSongPause">Pause</button>
       <div id="compareHUD">
-        <div id="compareCue"><div id="compareNow"></div><div id="compareNext"></div></div>
+        <div id="compareCue">
+          <div id="compareNow"></div><div id="compareNext"></div>
+          <div id="compareShield">
+            <svg viewBox="0 0 24 28" aria-hidden="true"><path d="M12 2 22 6V13Q21 21 12 26 3 21 2 13V6Z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="m7 13 4 4 6-8" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+            <span id="shieldCount"></span>
+          </div>
+        </div>
         <div id="compareFeedback"><div id="compareAction"></div><div id="compareGrade"></div></div>
         <button id="guidedChimes" aria-pressed="true">Chimes on</button>
         <div id="comparePads" role="group" aria-label="Hold a note for practice">
@@ -2429,7 +2469,9 @@ function singingToRatio(freq, songKey = currentSong, expectedRatio = melodyNoteA
   }
   // Only an octave-equivalent near target can establish a different register.
   // Lock inside a phrase; never chase chart pitch with an unrelated held sound.
-  if (reliable && expected !== null && inNote && registerPhrase !== note.phrase) {
+  // Melody flight learns one sung key, including the octave. A second register
+  // change against the original chart would apply that correction twice.
+  if (comparison?.view !== 'C2' && reliable && expected !== null && inNote && registerPhrase !== note.phrase) {
     const candidate = 12 * Math.round((midi - expected) / 12);
     const heldAcrossLeap = candidate !== registerOffset && phraseAnchorMidi !== null &&
       Math.abs(midi-phraseAnchorMidi) <= 1;
@@ -3051,13 +3093,44 @@ function gradeNote(entry, relaxed = false) {
   return {name:'Miss',weight:0,color:'#ff9393',timingError,medianError,coverage:0};
 }
 
+function isArcadeComparison() {
+  return comparison?.view === 'C1' || comparison?.view === 'C2';
+}
+const SHIELD_REFILL = 5;
+function showArcadeShield() {
+  const {shield, refill=0} = comparison.arcade;
+  const badge = compareEl('compareShield');
+  badge.classList.toggle('charging', !shield);
+  compareEl('shieldCount').textContent = shield ? 'Ready' : refill + '/' + SHIELD_REFILL;
+  badge.title = shield ? 'Combo shield ready' : 'Catch five notes in a row to recharge';
+}
+function updateArcadeCombo(result) {
+  const run = comparison.arcade;
+  if (result.name === 'Miss') {
+    // A shield preserves a live streak. A miss still has zero weight and
+    // never counts as a catch. Nothing is spent before the first hit.
+    if (combo > 0 && run.shield) {
+      result.saved = true;
+      run.shield = false;
+    } else combo = 0;
+    run.refill = 0;
+  } else {
+    combo++;
+    if (!run.shield && ++run.refill >= SHIELD_REFILL) {
+      run.shield = true;
+      run.refill = 0;
+    }
+  }
+  showArcadeShield();
+}
 function resolveNoteJudgement(entry, override) {
   if (entry.resolved) return;
   entry.resolved=true;
   entry.result=override || (usesCoinScoring() ? {name:'Miss',weight:0,color:'#ff9393'} : gradeNote(entry, scoringMode === 'relaxed'));
   const result=entry.result;
   judgementCounts[result.name]++;
-  if (result.name==='Perfect' || result.name==='Great' || result.assisted) combo++;
+  if (result.arcade) updateArcadeCombo(result);
+  else if (result.name==='Perfect' || result.name==='Great' || result.assisted) combo++;
   else combo=0;
   bestCombo=Math.max(bestCombo,combo);
   const multiplier=comboToReward(combo)[1];
@@ -3136,7 +3209,7 @@ function tuneGuidedCatch(entry, time, midi, error) {
   entry.result = {...grade,guided:true,assisted:false};
   g.assisted = false;
   g.upgradedAt = time;
-  comparison.guidance.lastCatch = {target:entry.note.midi+songShift(currentSong),midi};
+  comparison.guidance.lastCatch = {target:entry.note.midi+songShift(currentSong),midi:g.referenceMidi ?? midi};
   const feedback = judgementFeedback.find(f => f.guided && noteJudgements[f.index] === entry);
   if (feedback) Object.assign(feedback,{text:'Tuned!',color:grade.color,assisted:false});
 }
@@ -3173,6 +3246,17 @@ function updateGuidedVoice(time, previous, midi, observed) {
     g.move = direction && Number.isFinite(midi) && (midi-last.midi)*direction < .35 && !corrected ? direction : 0;
     const continuing = g.matching;
     g.matching = !g.move && Math.abs(g.cents) <= GUIDED_CENTS+1e-7;
+    // The last sample on a catch can be a single stray pitch. Anchor the
+    // next interval to the matched hold, including a later, steadier centre.
+    if (g.matching && observed && dt > 0) {
+      if (!continuing || time-g.referenceAt > .080) g.referenceTime = 0;
+      g.referenceTime = (g.referenceTime || 0) + dt;
+      g.referenceMidi = g.referenceTime === dt ? midi :
+        g.referenceMidi + (midi-g.referenceMidi)*dt/Math.min(.080,g.referenceTime);
+      g.referenceAt = time;
+      if (entry.resolved && last?.target === target && g.referenceTime >= .060 &&
+          Math.abs(g.referenceMidi-target) < Math.abs(last.midi-target)) last.midi = g.referenceMidi;
+    }
     if (entry.resolved) {
       if (entry.result.assisted) tuneGuidedCatch(entry,time,midi,error);
       return;
@@ -3196,10 +3280,153 @@ function updateGuidedVoice(time, previous, midi, observed) {
     if (g.held >= required-1e-9) {
       g.progress = 1;
       g.caughtAt = time;
-      run.lastCatch = {target,midi};
+      run.lastCatch = {target,midi:g.referenceMidi ?? midi};
       const grade = g.assisted ? NOTE_GRADES[2] : g.exact >= g.held*.8 ? NOTE_GRADES[0] : NOTE_GRADES[1];
       resolveNoteJudgement(entry,{...grade,guided:true,assisted:g.assisted});
     }
+    return;
+  }
+}
+
+// C1 and C2 share the capture clock, including in pad practice. Neither the
+// bird's position nor visual assistance can supply pitch or held time.
+function startArcadeJudge() {
+  comparison.arcade = {shield:true, offset:0, locked:false, confirmed:false,
+    next:0, last:null, mic:micEnabled, quiet:0, reentry:false, missed:false, refill:0};
+}
+function resetArcadeEvidence() {
+  const run = comparison?.arcade;
+  if (!run) return;
+  run.alternate = null;
+  run.quiet = 0;
+  const entry = noteJudgements[run.next], g = entry?.guided;
+  if (!g) return;
+  Object.assign(g,{matching:false, move:0, cents:Infinity, prev:null, probe:null});
+  if (!entry.resolved) Object.assign(g,{held:0, progress:0, reason:'gap'});
+}
+
+// Integrate only pairs of adjacent, matching readings. A short breath keeps
+// progress but adds no time. Use the center of the hold, never the last pitch
+// at the instant of the catch, as the reference for the next direction.
+function measureArcadeHold(h, time, previous, midi, center) {
+  if (time-h.lastMatch > .110+1e-9) h.held = 0;
+  if (midi !== null) {
+    if (h.prev != null && Math.abs(midi-h.prev) <= 1.5 && time > previous) {
+      const mid = (midi+h.prev)/2, dt = time-previous;
+      if (h.held && Math.abs(mid-h.mean) > 1.25) h.held = 0;
+      if (!h.held) h.mean = h.error = 0;
+      h.held += dt;
+      h.mean += (mid-h.mean)*dt/h.held;
+      const error = (Math.abs(midi-center)+Math.abs(h.prev-center))/2;
+      h.error += (error-h.error)*dt/h.held;
+    }
+    h.lastMatch = time;
+  }
+  h.prev = midi;
+}
+
+// C1 forgives two semitones. C2 accepts compressed and exaggerated intervals,
+// with a wider limit around the locked key to prevent unbounded drift. Both
+// require actual movement on a change, even after missing the first repeat.
+function arcadeMove(from, target, midi, error, relative) {
+  if (Math.abs(error) > (relative ? 5 : 2)+1e-7) return -Math.sign(error);
+  if (!from) return 0;
+  const step = target-from.target, direction = Math.sign(step);
+  const change = midi-from.midi;
+  if (!step) return relative && Math.abs(change)>1.35 ? -Math.sign(change) : 0;
+  const travel = change*direction, size = Math.abs(step);
+  // Moving back toward the new center after overshooting the previous note
+  // is a real correction. An unchanged pitch on the new center still fails.
+  if (Math.abs(error)<=.45 && Math.abs(error-change)-Math.abs(error)>=.20-1e-7) return 0;
+  if (travel < .30 + (relative ? .4*Math.max(0,size-2) : 0) - 1e-7) return direction;
+  if (relative && travel > size*1.4+1.8) return -direction;
+  return 0;
+}
+
+function updateArcadeJudge(time, previous, midi, observed) {
+  const run = comparison.arcade, relative = comparison.view === 'C2';
+  if (run.mic !== micEnabled) {
+    // A change to pads starts a fresh pitch reference without losing points.
+    resetArcadeEvidence();
+    Object.assign(run,{mic:micEnabled, last:null, offset:0, locked:false, confirmed:false, reentry:false, missed:false});
+    const g = noteJudgements[run.next]?.guided;
+    if (g) g.from = null;
+  }
+  if (!observed) resetArcadeEvidence();
+  if (!Number.isFinite(midi) || !observed) midi = null;
+  for (; run.next<noteJudgements.length; run.next++) {
+    const entry = noteJudgements[run.next], {note,end} = entry;
+    if (time < note.t) {
+      run.quiet = 0;
+      return;
+    }
+    const target = note.midi+songShift(currentSong);
+    if (time >= end) {
+      if (!entry.resolved) {
+        const g = entry.guided;
+        run.missed = true;
+        run.alternate = g?.probe && g.probe.held >= g.required-1e-9 ? {target,midi:g.probe.mean} : null;
+        resolveNoteJudgement(entry,{name:'Miss', weight:0, color:'#ff9393', guided:true,
+          arcade:true, gold:false, reason:g?.reason ?? (observed ? 'silence' : 'gap')});
+      }
+      continue;
+    }
+    // After missing notes during a breath, allow a close pitch to restart
+    // the phrase in the same key. Only silence during the melody counts.
+    // A drone, a written rest or a stalled microphone cannot earn this.
+    if (midi === null && observed) {
+      run.quiet += time-Math.max(previous,note.t);
+      if (run.quiet >= .450-1e-9) run.reentry = true;
+    } else run.quiet = 0;
+    const g = entry.guided ??= {
+      from:run.last, progress:0, held:0, caughtAt:null, upgradedAt:null, reason:'silence',
+      // Use identical timing so the comparison isolates the pitch rule.
+      required:Math.min(.145,(end-note.t)*.20)
+    };
+    const starting = relative && !run.locked;
+    const center = target+run.offset;
+    g.cents = midi===null ? Infinity : starting ? 0 : (midi-center)*100;
+    const returning = run.missed && run.reentry && Math.abs(g.cents) <= 200+1e-7;
+    g.move = midi===null || starting || returning ? 0 : arcadeMove(g.from,target,midi,g.cents/100,relative);
+    g.matching = midi!==null && !g.move;
+    if (entry.resolved) return;
+    if (midi!==null) g.reason = g.matching ? 'short' :
+      Math.abs(g.cents)>(relative ? 500 : 200) ? 'pitch' : 'direction';
+    measureArcadeHold(g,time,previous,g.matching ? midi : null,center);
+    g.progress = Math.min(1,g.held/g.required);
+
+    // A wrong opening sound need not spoil the run. Until a different pitch
+    // confirms the key, a missed note and the next stable hold can correct it
+    // once. Require matching offsets on a real step or the opening repeat.
+    if (relative && run.locked && !run.confirmed) {
+      const probe = g.probe ??= {held:0}, alt = run.alternate;
+      measureArcadeHold(probe,time,previous,g.matching ? null : midi,center);
+      const sample = g.matching ? g : probe;
+      if (alt && midi!==null && sample.held >= g.required-1e-9 &&
+          (target!==alt.target || target===g.from.target) &&
+          Math.abs((sample.mean-alt.midi)-(target-alt.target)) <= .55) {
+        run.offset = (sample.mean-target + alt.midi-alt.target)/2;
+        run.confirmed = true;
+        Object.assign(g,{from:alt, held:sample.held, mean:sample.mean, error:Math.abs(sample.mean-target-run.offset),
+          move:0, matching:true, cents:100*(midi-target-run.offset)});
+      }
+    }
+    if (g.held < g.required-1e-9) return;
+    if (starting) {
+      run.offset = g.mean-target;
+      run.locked = true;
+      g.error = 0;
+    } else if (relative && g.from.target!==target) run.confirmed = true;
+    run.last = {target,midi:g.mean};
+    run.reentry = run.missed = false;
+    run.alternate = null;
+    g.progress = 1;
+    g.caughtAt = time;
+    const gold = g.error <= ASSIST_CENTS/100+1e-7;
+    const grade = gold ? 0 : g.error <= (relative ? 2 : 1.2) ? 1 : 2;
+    const reason = starting ? 'start' : gold ? 'tuned' : !relative ? 'near' :
+      g.from.target===target ? 'repeat' : 'shape';
+    resolveNoteJudgement(entry,{...NOTE_GRADES[grade], guided:true, arcade:true, gold, reason});
     return;
   }
 }
@@ -3214,8 +3441,11 @@ function updateNoteJudgements(time, midi, fallback=false, observed=true) {
   if (!observed || time-previous > MAX_OBSERVATION_GAP+1e-9) {
     observed=false; midi=null;
   }
-  if (isGuidedVoice()) {
-    if (time >= previous) updateGuidedVoice(time,previous,midi,observed);
+  if (isArcadeComparison() || isGuidedVoice()) {
+    if (time >= previous) {
+      if (isArcadeComparison()) updateArcadeJudge(time,previous,midi,observed);
+      else updateGuidedVoice(time,previous,midi,observed);
+    }
     judgementLastTime=Math.max(previous,time);
     return;
   }
@@ -3272,6 +3502,7 @@ async function toggleSongPause(wanted = !paused, reason = 'paused') {
     if (!paused) resumeNeedsMic = micEnabled && !!(micStream || micInitPromise);
     paused = true;
     stopGuidedChime();
+    if (isArcadeComparison()) resetArcadeEvidence();
     if (comparison?.flight) {
       comparison.flight.lastOn = false;
       comparison.flight.trim = 0;
@@ -3478,6 +3709,7 @@ function yToRatio(y) {
 }
 
 function quickFlightMotion() {
+  if (isArcadeComparison()) return 'B2';
   if (comparison?.view !== 'B') return null;
   return comparison.motion === 'B2' || comparison.motion === 'B3' ? comparison.motion : null;
 }
@@ -3485,10 +3717,15 @@ function quickFlightMotion() {
 // Guided comparison only. One ease replaces both the pitch filter and spring
 // in Arcade (90% in 64 ms). Direct follows the same target on this frame.
 function followQuickPitch(motion, dt, keyActive, pitchTrusted) {
+  // Apply the singer's key only to the flight coordinate. The judge and
+  // pitch readout retain the original reading and the music never moves.
+  const shift = comparison.view === 'C2' && comparison.arcade?.locked ? comparison.arcade.offset : 0;
   if (keyActive) flightRatioFiltered = null;
-  else if (pitchTrusted) flightRatioFiltered = pitchRatioSmooth;
+  else if (pitchTrusted) flightRatioFiltered = shift
+    ? pitchLane(latestVoice.midi - songTonicMidi(currentSong) - songShift(currentSong) - shift)
+    : pitchRatioSmooth;
   // A dropout or unconfirmed jump can only finish the last trusted move.
-  const ratio = keyActive ? keyRatio : flightRatioFiltered;
+  const ratio = keyActive ? (shift ? pitchLane(melodySemitones(keyRatio)-shift) : keyRatio) : flightRatioFiltered;
   if (ratio === null) return;
   const target = ratioToY(Math.max(laneWindow()[0],Math.min(laneWindow()[1],ratio)));
   const amount = motion === 'B3' ? 1 : 1 - Math.exp(-dt / .028);
@@ -3588,7 +3825,7 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2026-12-20.3';
+const GAME_BUILD = '2026-12-20.4';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.
@@ -3678,10 +3915,112 @@ document.getElementById('buildLabel').textContent = 'Version ' + GAME_BUILD;
 document.getElementById('btnFlightLog').addEventListener('click', downloadFlightLog);
 document.getElementById('btnFlightLogMain').addEventListener('click', downloadFlightLog);
 
+// Optional diagnostics for a comparison flight. Keep only the values used to
+// make flight and scoring decisions, in this page until the player saves them.
+const COMPARE_DIAGNOSTIC_MAX_SAMPLES = 30000;
+const COMPARE_DIAGNOSTIC_COLUMNS = ['songTimeSeconds', 'readerHz', 'guardedHz', 'candidateMidi',
+  'registerSemitones', 'confidence', 'rms', 'readerReason', 'flightTrusted', 'observed',
+  'windowMs', 'pollIntervalMs', 'combo', 'arcadeOffsetSemitones'];
+let compareDiagnostics = null, lastCompareDiagnostics = null;
+
+function compareDiagnosticNumber(value, digits = 3) {
+  return Number.isFinite(value) ? +value.toFixed(digits) : null;
+}
+
+function startCompareDiagnostics() {
+  compareDiagnostics = null;
+  if (comparison?.input !== 'voice' || !micEnabled || !micReady || !compareEl('compareRecord').checked) return;
+  const play = songPlay(currentSong);
+  compareDiagnostics = {
+    version: 1, build: GAME_BUILD, variant: comparisonLabel(comparison), input: 'voice',
+    song: currentSong, part: play.label, songStartSeconds: play.level.start, songEndSeconds: play.level.end,
+    keyShiftSemitones: songShift(currentSong), columns: COMPARE_DIAGNOSTIC_COLUMNS, samples: [], truncated: false
+  };
+}
+
+function recordCompareSample(time, midi, observed) {
+  const report = compareDiagnostics;
+  if (!report || comparison?.input !== 'voice' || !micEnabled || !micReady || keyRatio >= 0 ||
+      fallbackJudgementUsed || !latestVoice || !Number.isFinite(time)) return;
+  if (report.samples.length >= COMPARE_DIAGNOSTIC_MAX_SAMPLES) {
+    report.truncated = true;
+    return;
+  }
+  const {heardPitch, rawPitch, pitchTrusted} = latestVoice;
+  const round = compareDiagnosticNumber;
+  // The candidate and observation flag are what the judge received. A gap
+  // between reads may still prevent the judge from crediting that interval.
+  report.samples.push([
+    round(time), heardPitch > 0 ? round(heardPitch, 1) : null, rawPitch > 0 ? round(rawPitch, 1) : null,
+    round(midi), registerOffset, round(pitchReading.confidence), round(pitchReading.rms, 5),
+    FLIGHT_READER_CODES.includes(pitchReading.reason) ? pitchReading.reason : null,
+    pitchTrusted, observed, round(pitchReading.windowMs, 2), round(pitchReading.pollIntervalMs, 2),
+    combo, round(comparison.arcade?.offset)
+  ]);
+}
+
+function finishCompareDiagnostics(completed) {
+  const report = compareDiagnostics;
+  compareDiagnostics = null;
+  // A Voice run may be resumed in Practice. Its final grades mix inputs, so
+  // discard it as a whole and leave the last voice-only report available.
+  if (!report?.samples.length || fallbackJudgementUsed) return;
+  const round = compareDiagnosticNumber;
+  const keyShift = report.keyShiftSemitones;
+  report.endedBy = completed ? 'song-complete' : 'left-early';
+  report.score = score;
+  report.bestCombo = bestCombo;
+  report.judgements = {...judgementCounts};
+  report.notes = noteJudgements.map(({note, end, result, guided}) => ({
+    startSeconds: round(note.t), endSeconds: round(end),
+    targetMidi: (note.midi ?? songTonicMidi(currentSong) + melodySemitones(note.ratio)) + keyShift,
+    grade: result?.name ?? null, reason: result?.reason ?? null, gold: result?.gold ?? null,
+    saved: Boolean(result?.saved), assisted: Boolean(result?.assisted),
+    coverage: round(result?.coverage), medianErrorCents: round(result?.medianError),
+    arrivalErrorSeconds: round(result?.timingError),
+    ...(guided && {holdSeconds: round(guided.held), requiredSeconds: round(guided.required),
+      caughtAtSeconds: round(guided.caughtAt), tunedAtSeconds: round(guided.upgradedAt),
+      errorCents: round(guided.cents), matchMidi: round(guided.mean), movementNeeded: guided.move ?? null})
+  }));
+  if (comparison.arcade) report.arcade = {
+    offsetSemitones: round(comparison.arcade.offset), offsetLocked: Boolean(comparison.arcade.locked)
+  };
+  lastCompareDiagnostics = report;
+}
+
+function hasCompareDiagnostics() {
+  return lastCompareDiagnostics !== null;
+}
+
+function compareDiagnosticsLabel() {
+  return lastCompareDiagnostics?.variant ?? '';
+}
+
+function clearCompareDiagnostics() {
+  compareDiagnostics = lastCompareDiagnostics = null;
+}
+
+function downloadCompareDiagnostics() {
+  if (!lastCompareDiagnostics) return;
+  const report = lastCompareDiagnostics;
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(new Blob([JSON.stringify(report)], {type: 'application/json'}));
+  link.href = url;
+  link.download = `oohwoo-comparison-${report.song}-${report.variant}.json`;
+  document.body.appendChild(link);
+  try {
+    link.click();
+    lastCompareDiagnostics = null;
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+}
+
 // COMPARISON. Preferences and the last result stay in this page only.
 // B1–B3 share the same singing assist. The motion choice is local to Guided flight.
 let comparison = null;
-const comparisonChoice = {piece:'jinglebells',view:'A',input:'practice',motion:'B1'};
+const comparisonChoice = {piece:'jinglebells',view:'C1',input:'practice',motion:'B1'};
 const motionHints = {
   B1:'The original, slower swoop.',
   B2:'Quick turns with a little glide.',
@@ -3692,18 +4031,37 @@ function comparisonLabel(run) {
 }
 const compareEl = id => document.getElementById(id);
 const comparePads = document.querySelectorAll('#comparePads [data-pad]');
+function showCompareLogControls() {
+  const ready = hasCompareDiagnostics();
+  compareEl('compareLog').hidden = comparisonChoice.input !== 'voice' && !ready;
+  compareEl('compareSave').hidden = !ready;
+  compareEl('compareSave').textContent = ready ? 'Save ' + compareDiagnosticsLabel() + ' log' : 'Save log';
+}
+compareEl('compareRecord').addEventListener('change', () => {
+  if (!compareEl('compareRecord').checked) clearCompareDiagnostics();
+  showCompareLogControls();
+});
+compareEl('compareSave').addEventListener('click', () => {
+  downloadCompareDiagnostics();
+  showCompareLogControls();
+});
 function showComparison(message = '') {
   state = 'compare';
   showScreen('compare');
   const guided = comparisonChoice.view === 'B';
+  const arcade = comparisonChoice.view === 'C1' || comparisonChoice.view === 'C2';
   compareEl('compareMotion').hidden = !guided;
+  showCompareLogControls();
   for (const field of Object.keys(comparisonChoice)) {
     for (const button of document.querySelectorAll('#screenCompare [data-' + field + ']')) {
       button.setAttribute('aria-pressed', String(comparisonChoice[field] === button.dataset[field]));
     }
   }
   const practice = comparisonChoice.input === 'practice';
-  const hint = guided
+  const hint = arcade
+    ? (practice ? 'Hold a pad or key 1–6. Mic off.' : 'Your shield saves one miss.')
+      + ' Catch five in a row to refill your shield.'
+    : guided
     ? motionHints[comparisonChoice.motion] + (practice
       ? ' Hold a pad or key 1–6. Mic off.'
       : ' Sing close to catch. Tune to earn more.')
@@ -3730,6 +4088,7 @@ async function startComparison() {
   clearComparisonPads();
   const buttons = document.querySelectorAll('#screenCompare button');
   for (const button of buttons) button.disabled = button.id !== 'compareBack';
+  compareEl('compareRecord').disabled = true;
   compareEl('compareResult').textContent = micEnabled ? 'Waiting for microphone…' : 'Starting music…';
   try {
     const started = await launchCurrentSong(compareEl('compareStart'));
@@ -3743,13 +4102,15 @@ async function startComparison() {
     compareEl('btnSongPause').focus?.({preventScroll:true});
   } finally {
     for (const button of buttons) button.disabled = false;
+    compareEl('compareRecord').disabled = false;
   }
 }
-function exitComparison(message = '') {
+function exitComparison(message = '', completed = false) {
   if (!comparison) return false;
+  finishCompareDiagnostics(completed);
   const {restore} = comparison;
   stopGuidedChime();
-  compareEl('compareHUD').classList.remove('guided');
+  compareEl('compareHUD').classList.remove('guided','arcade');
   comparison = null;
   clearComparisonPads();
   document.body?.classList.remove('comparing','practice');
@@ -3769,9 +4130,12 @@ function completeComparison() {
   const guided = comparison.view === 'B' && input === 'Voice';
   const assisted = noteJudgements.filter(j => j.result?.assisted).length;
   const tuned = noteJudgements.filter(j => j.guided?.upgradedAt != null).length;
-  const details = guided ? assisted + ' assisted · ' + tuned + ' tuned' : 'Try another view.';
+  const details = isArcadeComparison()
+    ? noteJudgements.filter(j => j.result?.gold).length + ' gold · ' +
+      noteJudgements.filter(j => j.result?.saved).length + ' shield saves'
+    : guided ? assisted + ' assisted · ' + tuned + ' tuned' : 'Try another view.';
   exitComparison(piece + ' · ' + comparisonLabel(comparison) + ' · ' + input + ' — ' +
-    result.hits + '/' + result.total + ' notes, ' + formatScore(score) + ' points. Best combo ' + bestCombo + '. ' + details);
+    result.hits + '/' + result.total + ' notes, ' + formatScore(score) + ' points. Best combo ' + bestCombo + '. ' + details, true);
 }
 compareEl('btnCompare').addEventListener('click', () => {
   stopPreview();
@@ -3886,23 +4250,41 @@ function guidedY(ratio) {
 function updateGuidedFlight(time, index, dt, realVoice, cents) {
   const f = comparison.flight ??= {bursts:[], nextCatch:0, lastChime:-Infinity, lastTime:time};
   const active = pipeSchedule[index], guided = noteJudgements[index]?.guided;
+  const arcade = isArcadeComparison(), liveJudge = micEnabled || arcade;
   const rawCents = cents;
-  if (micEnabled && guided && Number.isFinite(cents)) cents = guided.cents;
-  const voiceMatch = realVoice && Number.isFinite(cents) && !!guided?.matching;
-  f.on = micEnabled ? voiceMatch : Math.abs(cents) <= ASSIST_CENTS;
+  if (liveJudge && guided && Number.isFinite(cents)) cents = guided.cents;
+  if (arcade && micEnabled && !realVoice) cents = Infinity;
+  const match = Number.isFinite(cents) && !!guided?.matching;
+  const voiceMatch = realVoice && match;
+  f.on = micEnabled ? voiceMatch : arcade ? match : Math.abs(cents) <= ASSIST_CENTS;
   f.move = !active || f.on || !Number.isFinite(cents) ? 0 :
-    (micEnabled && guided?.move) || Math.sign(-cents);
+    (liveJudge && guided?.move) || Math.sign(-cents);
+  // Bridge a brief mic dropout with light only. Never gather a bead, pull
+  // a coin or guess the direction from a stale pitch. Pads respond at once.
+  f.lit = f.on;
+  if (arcade && micEnabled) {
+    if (f.index !== index || time-f.lastTime > MAX_OBSERVATION_GAP) {
+      f.glowUntil = 0;
+      f.pendingMove = 0;
+    }
+    if (Number.isFinite(cents)) f.glowUntil = f.on ? time+.09 : 0;
+    else f.lit = time < f.glowUntil;
+    if (f.pendingMove !== f.move) {
+      f.pendingMove = f.move;
+      f.moveSince = time;
+    }
+    if (time-f.moveSince < .055) f.move = 0;
+  }
   // A helped catch still belongs to the player. Coach from the original
   // pitch, with a small dead band and dwell to avoid flickering on vibrato.
-  const trim = voiceMatch && Math.abs(rawCents) > (f.tuning ? 75 : 90) ? Math.sign(-rawCents) : 0;
+  const trim = !arcade && voiceMatch && Math.abs(rawCents) > (f.tuning ? 75 : 90) ? Math.sign(-rawCents) : 0;
   if (f.trim !== trim || f.index !== index || time-f.lastTime > MAX_OBSERVATION_GAP) f.trimSince = time;
   f.index = index;
   f.trim = trim;
   f.tuning = !!trim && guided.caughtAt != null && time-f.trimSince >= .10;
   if (f.tuning) f.move = trim;
-  // Practice uses the existing end-of-note grade. Its magnet previews a
-  // matching pad, but only a resolved hit can make a full burst or chime.
-  f.progress = !f.on ? 0 : micEnabled ? guided.progress :
+  // Only B practice previews a matching pad before the end-of-note grade.
+  f.progress = !f.on ? 0 : liveJudge ? guided.progress :
     Math.min(1,(time-active.t)/.10);
   const ratio = yToRatio(birdY);
   // With quick steering, correct only the pitch error. Pulling on the
@@ -3922,12 +4304,25 @@ function updateGuidedFlight(time, index, dt, realVoice, cents) {
   while (noteJudgements[f.nextCatch]?.resolved) {
     const i = f.nextCatch++, entry = noteJudgements[i];
     const at = entry.guided?.caughtAt ?? entry.end;
-    if (entry.result.name === 'Miss' || time-at > .15) continue;
+    if (time-at > .15) continue;
+    if (entry.result.name === 'Miss') {
+      if (arcade) {
+        f.rewardTime = time;
+        f.reward = entry.result.saved ? 'saved' : 'miss';
+        f.praise = entry.result.saved ? 'Shield saved your combo!' : i+1 < pipeSchedule.length ? 'Try the next coin' : 'Song complete';
+        if (entry.result.saved) f.bursts.push({t:time,y:f.y,saved:true});
+      }
+      continue;
+    }
     const phrase = songPlay().phrases.find(([,end]) => end === i);
     const clear = phrase && noteJudgements.slice(phrase[0],i+1).every(n => n.result?.name !== 'Miss');
-    f.bursts.push({t:time,y:f.y,clear});
+    f.bursts.push({t:time,y:f.y,clear,gold:entry.result.gold});
     f.catchTime = time;
-    f.praise = entry.result.assisted ? 'Assisted catch!' : clear ? 'Phrase clear!' : entry.result.name + '!';
+    if (arcade) {
+      f.rewardTime = time;
+      f.reward = entry.result.gold ? 'gold' : 'catch';
+      f.praise = (entry.result.gold ? '★ Gold!' : 'Caught!') + (clear ? ' Phrase clear!' : '');
+    } else f.praise = entry.result.assisted ? 'Assisted catch!' : clear ? 'Phrase clear!' : entry.result.name + '!';
     guidedChime(f,entry.note,false);
   }
   // A singer can center an assisted note while the original trail is still
@@ -3940,7 +4335,7 @@ function updateGuidedFlight(time, index, dt, realVoice, cents) {
   }
   // A held note feeds small, cosmetic sparks. No points, no backfilling
   // missed beads after a breath or a stalled frame.
-  if (f.on && (!micEnabled || guided.caughtAt != null) && time-f.lastTime <= MAX_OBSERVATION_GAP) {
+  if (f.on && (!liveJudge || guided.caughtAt != null) && time-f.lastTime <= MAX_OBSERVATION_GAP) {
     const bead = Math.floor((time-active.t)/TRAIL_STEP);
     const crossing = active.t + bead*TRAIL_STEP;
     if (bead > 0 && bead <= flightBeads(active) && crossing > f.lastTime &&
@@ -3955,16 +4350,24 @@ function updateGuidedFlight(time, index, dt, realVoice, cents) {
 }
 function updateComparison(time, activeIndex, midi, dt, realVoice) {
   const active = pipeSchedule[activeIndex];
+  const arcade = isArcadeComparison(), relative = comparison.view === 'C2';
   const cents = active && Number.isFinite(midi) ? 100*(midi-active.midi-songShift(currentSong)) : Infinity;
-  const next = pipeSchedule.find(n => n.t > time);
+  const nextIndex = pipeSchedule.findIndex(n => n.t > time), next = pipeSchedule[nextIndex];
   const name = note => SOLFEGE[laneIndex(note.ratio)];
   const warming = time < pipeSchedule[0].t;
-  const label = active ? name(active) + (active.lyric ? ' · ' + active.lyric : '') :
+  // In relative flight these are melody steps, not absolute pitch names.
+  const target = i => {
+    const note = pipeSchedule[i], previous = pipeSchedule[i-1];
+    if (!relative) return name(note);
+    if (!previous) return 'Start';
+    return note.midi > previous.midi ? '↑ Higher' : note.midi < previous.midi ? '↓ Lower' : '→ Same';
+  };
+  const label = active ? target(activeIndex) + (active.lyric ? ' · ' + active.lyric : '') :
     warming ? 'Ready in ' + Math.ceil(pipeSchedule[0].t-time) : next ? 'Breathe' : 'Finish';
   const move = active && next ? next.midi > active.midi ? 'Next ↑' :
     next.midi < active.midi ? 'Next ↓' : 'Next →' : 'Next';
   compareEl('compareNow').textContent = comparisonLabel(comparison) + ' · ' + label;
-  compareEl('compareNext').textContent = next ? move + ' · ' + name(next) +
+  compareEl('compareNext').textContent = next ? (relative ? 'Next ' : move + ' · ') + target(nextIndex) +
     (next.lyric ? ' · ' + next.lyric : '') : active ? 'Hold the final note' : 'Well done!';
   document.body?.classList.toggle('practice', !micEnabled);
   const key = active ? laneIndex(active.ratio)+1 : 0;
@@ -3976,15 +4379,25 @@ function updateComparison(time, activeIndex, midi, dt, realVoice) {
   const grade = judgementFeedback.at(-1)?.text;
   let cue = !micEnabled ? active ? 'Hold ' + key + ' · ' + name(active) : warming ?
     'Try the pads or keys 1–6' : 'Release' : active ? 'Sing ' + freqToNoteName(hzOf(active.midi+songShift(currentSong))) : 'Listen';
-  if (comparison.view === 'B') {
+  if (comparison.view === 'B' || arcade) {
     const f = updateGuidedFlight(time,activeIndex,dt,realVoice,cents);
     if (f.tuning) cue = f.move > 0 ? '↑ A little higher' : '↓ A little lower';
     else if (f.trim) cue = '✓ In reach';
-    else if (active && f.on) cue = micEnabled ? '✓ Keep holding' : '✓ Hold ' + key + ' · ' + name(active);
+    else if (active && f.lit) cue = micEnabled ? '✓ Keep holding' : '✓ Hold ' + key + ' · ' + name(active);
     else if (f.move) cue = (f.move > 0 ? '↑ Go higher' : '↓ Go lower') + (micEnabled ? '' : ' · ' + key);
+    else if (relative && active && micEnabled) cue = comparison.arcade.locked ? 'Follow the tune' : 'Start on any pitch';
     else if (active && micEnabled) cue = 'Sing or hum ' + name(active);
-    compareEl('compareFeedback').classList.toggle('locked',f.on);
+    else if (arcade && micEnabled && !next) cue = 'Take a breath';
+    compareEl('compareFeedback').classList.toggle('locked',f.lit);
     compareEl('compareAction').textContent = cue;
+    if (arcade) {
+      // A catch can arrive between frames. Leave the final reward up
+      // through the held note and the short instrumental ending.
+      const reward = f.nextCatch === noteJudgements.length || time-f.rewardTime < .8 ? f.reward : '';
+      compareEl('compareGrade').dataset.reward = reward;
+      compareEl('compareGrade').textContent = reward ? f.praise : micEnabled ? 'Voice' : 'Practice';
+      return;
+    }
     compareEl('compareGrade').textContent = grade === 'Miss' ? (f.on ? 'Nice recovery!' : 'Try the next coin') :
       time-f.catchTime < .8 ? f.praise : micEnabled ? 'Voice' : 'Practice';
     return;
@@ -4024,6 +4437,7 @@ function drawFlightSpark(x,y,r,color) {
 }
 function drawGuidedFlight(f) {
   const gate = birdX+60, beak = birdX+23;
+  const arcade = isArcadeComparison();
   const xAt = t => gate + (t-gameTime)*205;
   ctx.save();
   ctx.fillStyle = 'rgba(6,38,35,.23)';
@@ -4084,13 +4498,13 @@ function drawGuidedFlight(f) {
     ctx.scale(scale,scale);
     if (active) {
       ctx.lineWidth = 3;
-      ctx.strokeStyle = f.on ? '#95ffba' : '#fffde5';
+      ctx.strokeStyle = f.lit ? '#95ffba' : '#fffde5';
       ctx.beginPath(); ctx.arc(0,0,20+Math.sin(gameTime*11)*1.5,0,2*Math.PI); ctx.stroke();
     }
     drawCoin(0,0);
     ctx.restore();
   }
-  if (f.on) {
+  if (f.lit) {
     // Trailing motes and a warm rim stay lit throughout a sustained match.
     for (let i=0;i<9;i++) {
       const age = (gameTime*1.8+i/9)%1;
@@ -4117,21 +4531,28 @@ function drawGuidedFlight(f) {
     }
   }
   for (const b of f.bursts) {
-    const age = (gameTime-b.t)/(b.small ? .19 : b.clear ? .48 : .32);
+    const age = (gameTime-b.t)/(b.small ? .19 : b.clear || b.saved || b.gold ? .48 : .32);
     if (age < 0 || age >= 1) continue;
-    const count = b.small ? 5 : b.clear ? 20 : 11;
     ctx.globalAlpha = 1-age*age;
+    // Shield saves ripple around the bird. Only catches burst at the beak.
+    if (b.saved) {
+      ctx.strokeStyle = '#9feaff'; ctx.lineWidth = 5*(1-age);
+      ctx.beginPath(); ctx.arc(birdX,b.y,31+age*28,0,Math.PI*2); ctx.stroke();
+      continue;
+    }
+    const count = b.small ? 5 : b.clear ? 20 : b.gold ? 16 : 11;
+    const mint = arcade ? !b.gold && !b.small : b.clear || b.tuned;
     for (let i=0;i<count;i++) {
       const angle = i*2*Math.PI/count;
       const r = (b.small ? 6 : 14) + (1-(1-age)**2)*(b.small ? 22 : b.clear ? 74 : 40)*(i%2 ? .75 : 1);
       drawFlightSpark(beak+Math.cos(angle)*r-age*30,b.y+Math.sin(angle)*r,
-        (b.small ? 4 : 8)*(1-age),i%2 ? '#fffde5' : b.clear || b.tuned ? '#82ffce' : '#ffd455');
+        (b.small ? 4 : b.gold ? 11 : 8)*(1-age),i%2 ? '#fffde5' : mint ? '#82ffce' : '#ffd455');
     }
   }
   ctx.restore();
 }
 function drawComparison() {
-  if (comparison.view === 'B') return drawGuidedFlight(comparison.flight);
+  if (comparison.view === 'B' || isArcadeComparison()) return drawGuidedFlight(comparison.flight);
   const classic = comparison.view === 'A', lanes = comparison.view === 'D';
   const xAt = t => HIT_ZONE_X + (t-gameTime)*(classic ? PIPE_SPEED*flightSpeed : 145);
   // Reserve a fixed strip below the playfield for feedback and large touch pads.
@@ -4223,6 +4644,11 @@ function startGame(song) {
   judgementCounts={Perfect:0,Great:0,Good:0,Miss:0}; bestCombo=0;
   judgementFeedback=[]; judgementLastTime=gameTime; fallbackJudgementUsed=false;
   if (isGuidedVoice()) comparison.guidance = {lastVoice:-Infinity};
+  if (isArcadeComparison()) {
+    startArcadeJudge();
+    showArcadeShield();
+  }
+  if (comparison) startCompareDiagnostics();
   nextPipeIdx = 0;
   nextCoinIdx = 0;
   karaokeActiveIdx = -2;
@@ -4241,7 +4667,8 @@ function startGame(song) {
   pendingJumpSince = null;
   resetOvertoneGuard();
   resetVoiceLevel();
-  compareEl('compareHUD').classList.toggle('guided', comparison?.view === 'B');
+  compareEl('compareHUD').classList.toggle('guided', comparison?.view === 'B' || isArcadeComparison());
+  compareEl('compareHUD').classList.toggle('arcade', isArcadeComparison());
   compareEl('compareFeedback').classList.remove('locked');
   if (comparison) document.body?.classList.add('comparing');
   else startFlightLog();
@@ -4267,6 +4694,7 @@ function gameOver() {
 
 function songComplete() {
   updateSongProgress(true);
+  if (isArcadeComparison()) updateNoteJudgements(gameTime,null,false,false);
   for (const entry of noteJudgements) resolveNoteJudgement(entry);
   stopBackingTrack();
   state = 'complete';
@@ -4708,6 +5136,7 @@ function sampleVoice(time, dt) {
   if (!usesCoinScoring() && keyRatio < 0 && (comparison || !touchHeld)) {
     const observed = !gap && (accepted || heardPitch <= 0);
     updateNoteJudgements(time,midi,false,observed);
+    if (comparison) recordCompareSample(time,midi,observed);
   }
 }
 

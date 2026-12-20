@@ -6,13 +6,13 @@ The repository already uses Cloudflare Workers Builds. [The PR #1 merge check](h
 
 ## Build settings
 
-Use the repository root, no compilation step, production branch `main`, and the root Wrangler config. Cloudflare's standard production command is `npx wrangler deploy`. The non-production command is `npx wrangler versions upload`. Keep production traffic on the production branch. A branch check can upload a version for review without moving production traffic. Dashboard values and credentials belong in Cloudflare. No second deploy workflow or repository token is needed.
+Use the repository root, no compilation step, production branch `main`, and the root Wrangler config. Cloudflare's standard production command is `npx wrangler deploy`. The verified non-production command here is `npx wrangler preview`. Keep the top-level `previews` object in `wrangler.jsonc`, even when empty. The preview command requires that explicit opt-in. Branch builds use the same public assets and leave production traffic on the production branch. Dashboard values and credentials belong in Cloudflare. No second deploy workflow or repository token is needed.
 
 `.assetsignore` restricts the root asset directory to the game, manifest, runtime sprites and icons, and playback MP3s. Keep original vocals, scripts, logs, design sources and working copies out of that list. If the game gains another asset type, update the list and the smoke test together. This filter only applies to the Worker. It cannot restrict access through GitHub or other hosting.
 
 ## Verify before merging
 
-Run the following from the repository root using Wrangler 4. The dry run does not publish. Its initial file count includes paths that the asset filter subsequently ignores.
+Run the following from the repository root using a recent Wrangler 4 with preview support. The dry run does not publish. Its initial file count includes paths that the asset filter subsequently ignores.
 
 ```sh
 npx wrangler deploy --dry-run

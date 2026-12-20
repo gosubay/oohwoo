@@ -425,6 +425,17 @@
   #compareCue {top:114px}
   #compareNext {color:#c2f6e1;font-size:19px}
   #compareFeedback {bottom:158px;color:#ffeb99;font-size:20px}
+  #guidedChimes {display:none}
+  .guided #compareFeedback {right:109px;min-height:68px}
+  .guided #guidedChimes {
+    display:block;position:absolute;bottom:158px;right:10px;width:92px;min-height:68px;
+    font:bold 18px/1.2 Arial,sans-serif;pointer-events:auto;cursor:pointer;
+    color:#fff;background:#153e37;border:2px solid #68ae96;border-radius:14px;
+  }
+  .guided #guidedChimes[aria-pressed=true] {color:#fff3ae;border-color:#ffe385}
+  .comparing:not(.practice) .guided #guidedChimes {bottom:82px}
+  .guided #compareFeedback.locked {color:#a2ffbd}
+  .guided #compareAction {font-size:22px}
   #compareGrade {font-size:17px;color:#d7ffec;min-height:21px}
   .comparing #micStatus, .comparing #micStatus.faint {bottom:17px;font-size:17px;color:white;background:#092b28ed;padding:8px 4px}
   .comparing #pitchFeedback, .comparing.practice #micStatus {display:none}
@@ -579,14 +590,14 @@
 
     <section id="screenCompare" class="screen hidden" aria-labelledby="compareTitle">
       <h2 id="compareTitle">Compare flights</h2>
-      <p>Sing along scoring in every view.<br>Match the pitch while the note plays.</p>
+      <p>Sing higher to fly up, lower to dive.<br>Collect coins as the notes play.</p>
       <div class="compare-options" role="group" aria-label="Song">
         <button data-piece="twinkle">Twinkle<small>Quick play · 41s</small></button>
         <button data-piece="jinglebells">Jingle Bells<small>Refrain · 22s</small></button>
       </div>
       <div id="compareViews" class="compare-options" role="group" aria-label="Flight view">
         <button data-view="A">A · Classic<small>Follow the gold coins.</small></button>
-        <button data-view="B">B · Guided flight<small>Follow the path and hold the trail.</small></button>
+        <button data-view="B">B · Guided flight<small>Sing close to catch. Tune to earn more.</small></button>
         <button data-view="D">D · Karaoke lanes<small>Match the bars with your pitch line.</small></button>
       </div>
       <div class="compare-options" role="group" aria-label="Input">
@@ -625,6 +636,7 @@
       <div id="compareHUD">
         <div id="compareCue"><div id="compareNow"></div><div id="compareNext"></div></div>
         <div id="compareFeedback"><div id="compareAction"></div><div id="compareGrade"></div></div>
+        <button id="guidedChimes" aria-pressed="true">Chimes on</button>
         <div id="comparePads" role="group" aria-label="Hold a note for practice">
           <button data-pad="1">1 · Do</button><button data-pad="2">2 · Re</button><button data-pad="3">3 · Mi</button>
           <button data-pad="4">4 · Fa</button><button data-pad="5">5 · Sol</button><button data-pad="6">6 · La</button>
@@ -3036,15 +3048,18 @@ function resolveNoteJudgement(entry, override) {
   entry.result=override || (usesCoinScoring() ? {name:'Miss',weight:0,color:'#ff9393'} : gradeNote(entry, scoringMode === 'relaxed'));
   const result=entry.result;
   judgementCounts[result.name]++;
-  if (result.name==='Perfect' || result.name==='Great') combo++;
+  if (result.name==='Perfect' || result.name==='Great' || result.assisted) combo++;
   else combo=0;
   bestCombo=Math.max(bestCombo,combo);
-  score+=result.weight*comboToReward(combo)[1];
+  const multiplier=comboToReward(combo)[1];
+  if (result.assisted) entry.guided.multiplier=multiplier;
+  score+=result.weight*multiplier;
   score=Math.round(score*100)/100;
   scoreDisplay.textContent=formatScore(score); updateComboHUD();
-  judgementFeedback.push({text:usesCoinScoring() && result.name !== 'Miss' ?
+  judgementFeedback.push({text:result.assisted ? 'Assisted!' : usesCoinScoring() && result.name !== 'Miss' ?
     (scoringMode === 'hybrid' && result.name === 'Perfect' ? 'Catch + pitch!' : 'Caught!') : result.name,
-    color:result.color,t:gameTime,x:birdX+28,y:birdY-28});
+    color:result.color,t:entry.guided?.caughtAt ?? gameTime,x:birdX+28,y:birdY-28,
+    ...(result.guided ? {guided:true,assisted:result.assisted,index:noteJudgements.indexOf(entry)} : {})});
 }
 
 function updateCoinJudgements(time, previousTime, previousY, midi) {
@@ -3067,6 +3082,119 @@ function updateCoinJudgements(time, previousTime, previousY, midi) {
   }
 }
 
+// Guided flight uses the same accepted mic samples and audible song clock.
+// Keep the pitch reader, octave choice, bird physics and other judges untouched.
+function isGuidedVoice() {
+  return comparison?.view === 'B' && comparison.input === 'voice' && micEnabled && !fallbackJudgementUsed;
+}
+const GUIDED_CENTS = 145;
+const GUIDED_SHIFT = 65;
+
+// One singer may consistently land a little high or low. Require 80 ms of
+// steady voice on each of two DIFFERENT pitches with similar signed errors.
+// Freeze the adjustment for this phrase. It cannot chase individual targets.
+function learnGuidedShift(phrase, g, target, error, dt) {
+  if (phrase.shift !== null || g.measured) return;
+  if (Math.abs(error) > GUIDED_CENTS + GUIDED_SHIFT + 1e-7) { g.probe = null; return; }
+  if (!g.probe || Math.abs(error-g.probe.mean) > 45) {
+    g.probe = {mean:error, seconds:0};
+    return;
+  }
+  const probe = g.probe;
+  probe.seconds += dt;
+  if (!probe.seconds) return;
+  probe.mean += (error-probe.mean)*dt/probe.seconds;
+  if (probe.seconds < .080-1e-9) return;
+  g.measured = true;
+  const anchor = phrase.anchor;
+  if (anchor && target !== anchor.target && Math.abs(probe.mean-anchor.mean) <= 45) {
+    phrase.shift = Math.max(-GUIDED_SHIFT,Math.min(GUIDED_SHIFT,(probe.mean+anchor.mean)/2));
+  } else phrase.anchor = {target, mean:probe.mean};
+}
+
+// A helped catch can be tuned once. Require continuous unadjusted pitch,
+// then add only the difference at the multiplier earned on the original catch.
+function tuneGuidedCatch(entry, time, midi, error) {
+  const g = entry.guided;
+  if (Math.abs(error) > ASSIST_CENTS+1e-7) { g.cleanSince = null; return; }
+  g.cleanSince ??= time;
+  if (time-g.cleanSince < .120-1e-9) return;
+  const grade = NOTE_GRADES[1];
+  score = Math.round((score+(grade.weight-entry.result.weight)*g.multiplier)*100)/100;
+  scoreDisplay.textContent = formatScore(score);
+  judgementCounts[entry.result.name]--;
+  judgementCounts[grade.name]++;
+  entry.result = {...grade,guided:true,assisted:false};
+  g.assisted = false;
+  g.upgradedAt = time;
+  comparison.guidance.lastCatch = {target:entry.note.midi+songShift(currentSong),midi};
+  const feedback = judgementFeedback.find(f => f.guided && noteJudgements[f.index] === entry);
+  if (feedback) Object.assign(feedback,{text:'Tuned!',color:grade.color,assisted:false});
+}
+
+function updateGuidedVoice(time, previous, midi, observed) {
+  const run = comparison.guidance;
+  if (time-run.lastVoice > .180) run.lastCatch = null;
+  if (Number.isFinite(midi)) run.lastVoice = time;
+  // Both comparison charts are monophonic. One reading belongs to at most one
+  // sounding note. A late sample cannot fill in a previous note, even on a tie.
+  for (const entry of noteJudgements) {
+    const {note,end} = entry;
+    if (time < note.t) return;
+    if (time >= end) {
+      if (!entry.resolved) resolveNoteJudgement(entry);
+      continue;
+    }
+    const g = entry.guided ??= {progress:0, matching:false, caughtAt:null, upgradedAt:null, held:0, exact:0, close:0};
+    if (!run.phrase || run.phrase.id !== note.phrase) run.phrase = {id:note.phrase, shift:null};
+    const target = note.midi+songShift(currentSong);
+    const error = Number.isFinite(midi) ? 100*(midi-target) : Infinity;
+    const dt = time-Math.max(note.t,previous);
+    learnGuidedShift(run.phrase,g,target,error,dt);
+
+    // The shift may widen the original range, never displace it.
+    const adjusted = error-(run.phrase.shift ?? 0);
+    g.cents = Math.abs(adjusted)<Math.abs(error) ? adjusted : error;
+    const last = run.lastCatch;
+    const direction = last ? Math.sign(target-last.target) : 0;
+    // A held drone cannot follow a step. The singer can move with the melody
+    // or correct an overshoot by moving at least 20 cents toward its center.
+    const corrected = direction && Math.abs(error) <= 35 &&
+      100*Math.abs(last.midi-target)-Math.abs(error) >= 20-1e-7;
+    g.move = direction && Number.isFinite(midi) && (midi-last.midi)*direction < .35 && !corrected ? direction : 0;
+    const continuing = g.matching;
+    g.matching = !g.move && Math.abs(g.cents) <= GUIDED_CENTS+1e-7;
+    if (entry.resolved) {
+      if (entry.result.assisted) tuneGuidedCatch(entry,time,midi,error);
+      return;
+    }
+
+    // Count only consecutive matched intervals. A short breath preserves
+    // progress without adding time. Missing capture resets the unfinished hold.
+    if (!observed || time-g.lastMatch > .080+1e-9) g.held = g.exact = g.close = 0;
+    if (g.matching) {
+      g.lastMatch = time;
+      if (continuing) {
+        g.held += dt;
+        if (Math.abs(error) <= ASSIST_CENTS+1e-7) g.exact += dt;
+        if (Math.abs(error) <= 90+1e-7) g.close += dt;
+      }
+    }
+    // Even a 150 ms syllable needs 50 ms of voice. A long note catches early.
+    const required = Math.max(.050,Math.min(.135,(end-note.t)*.22));
+    g.progress = Math.min(1,g.held/required);
+    g.assisted = g.held > 0 ? g.close < g.held*.8 : Math.abs(error)>90+1e-7 && g.matching;
+    if (g.held >= required-1e-9) {
+      g.progress = 1;
+      g.caughtAt = time;
+      run.lastCatch = {target,midi};
+      const grade = g.assisted ? NOTE_GRADES[2] : g.exact >= g.held*.8 ? NOTE_GRADES[0] : NOTE_GRADES[1];
+      resolveNoteJudgement(entry,{...grade,guided:true,assisted:g.assisted});
+    }
+    return;
+  }
+}
+
 const MAX_OBSERVATION_GAP = .060;
 function updateNoteJudgements(time, midi, fallback=false, observed=true) {
   if (!Number.isFinite(time)) return;
@@ -3076,6 +3204,11 @@ function updateNoteJudgements(time, midi, fallback=false, observed=true) {
   const previous=judgementLastTime ?? time;
   if (!observed || time-previous > MAX_OBSERVATION_GAP+1e-9) {
     observed=false; midi=null;
+  }
+  if (isGuidedVoice()) {
+    if (time >= previous) updateGuidedVoice(time,previous,midi,observed);
+    judgementLastTime=Math.max(previous,time);
+    return;
   }
   const targetMidi=entry => (Number.isFinite(entry.note.midi) ? entry.note.midi :
     songTonicMidi(currentSong)+melodySemitones(entry.note.ratio))+songShift(currentSong);
@@ -3129,6 +3262,11 @@ async function toggleSongPause(wanted = !paused, reason = 'paused') {
   if (wanted) {
     if (!paused) resumeNeedsMic = micEnabled && !!(micStream || micInitPromise);
     paused = true;
+    stopGuidedChime();
+    if (comparison?.flight) {
+      comparison.flight.lastOn = false;
+      comparison.flight.trim = 0;
+    }
     heldKeys.clear(); keyRatio = -1; touchHeld = false;
     if (micStream || micInitPromise) releaseMic(reason);
     else stopVoiceSampling();
@@ -3422,7 +3560,7 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2026-12-20.1';
+const GAME_BUILD = '2026-12-20.2';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.
@@ -3513,7 +3651,7 @@ document.getElementById('btnFlightLog').addEventListener('click', downloadFlight
 document.getElementById('btnFlightLogMain').addEventListener('click', downloadFlightLog);
 
 // COMPARISON. Preferences and the last result stay in this page only.
-// A, B and D consume the same schedule, microphone, flight dynamics and judge.
+// B voice alone adds a singing assist to the common schedule, microphone and flight dynamics.
 let comparison = null;
 const comparisonChoice = {piece:'jinglebells',view:'A',input:'practice'};
 const compareEl = id => document.getElementById(id);
@@ -3528,7 +3666,9 @@ function showComparison(message = '') {
   }
   compareEl('compareResult').textContent = message || (comparisonChoice.input === 'practice'
     ? 'Hold the matching pad or key 1–6. Release for rests. The mic stays off.'
-    : 'Sing or hum along. Headphones help the mic hear you clearly.');
+    : comparisonChoice.view === 'B'
+      ? 'Close notes keep your combo. Follow the arrows to earn more. Headphones help.'
+      : 'Sing or hum along. Headphones help the mic hear you clearly.');
   compareEl('compareStart').textContent = 'Play ' + comparisonChoice.view;
 }
 function clearComparisonPads() {
@@ -3567,6 +3707,8 @@ async function startComparison() {
 function exitComparison(message = '') {
   if (!comparison) return false;
   const {restore} = comparison;
+  stopGuidedChime();
+  compareEl('compareHUD').classList.remove('guided');
   comparison = null;
   clearComparisonPads();
   document.body?.classList.remove('comparing','practice');
@@ -3583,8 +3725,12 @@ function completeComparison() {
   const input = fallbackJudgementUsed || comparison.input === 'practice' || !micEnabled ? 'Practice' : 'Voice';
   const piece = currentSong === 'twinkle' ? 'Twinkle' : 'Jingle Bells';
   const result = performanceSummary();
+  const guided = comparison.view === 'B' && input === 'Voice';
+  const assisted = noteJudgements.filter(j => j.result?.assisted).length;
+  const tuned = noteJudgements.filter(j => j.guided?.upgradedAt != null).length;
+  const details = guided ? assisted + ' assisted · ' + tuned + ' tuned' : 'Try another view.';
   exitComparison(piece + ' · ' + comparison.view + ' · ' + input + ' — ' +
-    result.hits + '/' + result.total + ' notes, ' + formatScore(score) + ' points. Best combo ' + bestCombo + '. Try another view.');
+    result.hits + '/' + result.total + ' notes, ' + formatScore(score) + ' points. Best combo ' + bestCombo + '. ' + details);
 }
 compareEl('btnCompare').addEventListener('click', () => {
   stopPreview();
@@ -3642,20 +3788,124 @@ for (const pad of comparePads) {
   pad.addEventListener('blur', release);
 }
 
-// B nudges only the drawn bird, never the acoustic sample or the physical state.
-// Close input can help by up to half a scale step. No target seeking in silence.
-function comparisonPull(previous, dt, cents, distance) {
-  const strength = Math.max(0,Math.min(1,(90-Math.abs(cents))/45));
-  const desired = Math.max(-.07,Math.min(.07,distance)) * strength;
-  return previous + (desired-previous)*(1-Math.exp(-dt/.085));
+// A and D share the original rendering. B animates the judgement, never the other
+// way round. Even a full visual lock can move the bird by only half a scale step.
+function comparisonPull(previous, dt, cents, distance, matching = Math.abs(cents) < 90) {
+  const desired = matching && Number.isFinite(cents) ? Math.max(-.07,Math.min(.07,distance)) : 0;
+  return previous + (desired-previous)*(1-Math.exp(-dt/.045));
+}
+
+// No separate context, microphone connection, saved preference or queued sounds.
+// The sine sits above the detector range. Even at unity loopback its level in
+// voice mode is below the quiet threshold. A phone can still amplify speaker bleed.
+let chimesEnabled = true;
+function stopGuidedChime() {
+  const flight = comparison?.flight;
+  if (flight?.tone) {
+    flight.tone.disconnect();
+    flight.tone = null;
+  }
+}
+compareEl('guidedChimes').addEventListener('click', () => {
+  chimesEnabled = !chimesEnabled;
+  compareEl('guidedChimes').setAttribute('aria-pressed', String(chimesEnabled));
+  compareEl('guidedChimes').textContent = chimesEnabled ? 'Chimes on' : 'Chimes off';
+  if (!chimesEnabled) stopGuidedChime();
+});
+function guidedChime(flight, note, small) {
+  const audio = backingCtx;
+  if (!chimesEnabled || paused || audio?.state !== 'running' || !audio.createOscillator ||
+      audio.currentTime - flight.lastChime < .135) return;
+  const now = flight.lastChime = audio.currentTime;
+  const tone = audio.createOscillator(), envelope = audio.createGain();
+  flight.tone = tone;
+  tone.frequency.value = hzOf(93 + (note.midi + songShift(currentSong) - 9 + 120) % 12);
+  const level = (micEnabled ? .0029 : .016) * (small ? .52 : 1);
+  envelope.gain.setValueAtTime(0,now);
+  envelope.gain.linearRampToValueAtTime(level,now+.005);
+  envelope.gain.exponentialRampToValueAtTime(.00001,now+.10);
+  tone.connect(envelope);
+  envelope.connect(audio.destination);
+  tone.onended = () => {
+    if (flight.tone === tone) flight.tone = null;
+    tone.disconnect(); envelope.disconnect();
+  };
+  tone.start(now);
+  tone.stop(now+.105);
+}
+
+const TRAIL_STEP = .16;
+function flightBeads(note) {
+  return note.end-note.t < .38 ? 0 : Math.floor((note.end-note.t-.09)/TRAIL_STEP);
+}
+function guidedY(ratio) {
+  // Both excerpts fit Do–La. Keep a little space above La for high approaches.
+  return 554 - Math.max(0,Math.min(.8,ratio))*415;
+}
+function updateGuidedFlight(time, index, dt, realVoice, cents) {
+  const f = comparison.flight ??= {bursts:[], nextCatch:0, lastChime:-Infinity, lastTime:time};
+  const active = pipeSchedule[index], guided = noteJudgements[index]?.guided;
+  const rawCents = cents;
+  if (micEnabled && guided && Number.isFinite(cents)) cents = guided.cents;
+  const voiceMatch = realVoice && Number.isFinite(cents) && !!guided?.matching;
+  f.on = micEnabled ? voiceMatch : Math.abs(cents) <= ASSIST_CENTS;
+  f.move = !active || f.on || !Number.isFinite(cents) ? 0 :
+    (micEnabled && guided?.move) || Math.sign(-cents);
+  // A helped catch still belongs to the player. Coach from the original
+  // pitch, with a small dead band and dwell to avoid flickering on vibrato.
+  const trim = voiceMatch && Math.abs(rawCents) > (f.tuning ? 75 : 90) ? Math.sign(-rawCents) : 0;
+  if (f.trim !== trim || f.index !== index || time-f.lastTime > MAX_OBSERVATION_GAP) f.trimSince = time;
+  f.index = index;
+  f.trim = trim;
+  f.tuning = !!trim && guided.caughtAt != null && time-f.trimSince >= .10;
+  if (f.tuning) f.move = trim;
+  // Practice uses the existing end-of-note grade. Its magnet previews a
+  // matching pad, but only a resolved hit can make a full burst or chime.
+  f.progress = !f.on ? 0 : micEnabled ? guided.progress :
+    Math.min(1,(time-active.t)/.10);
+  comparison.pull = comparisonPull(comparison.pull || 0,dt,cents,
+    active ? active.ratio-yToRatio(birdY) : 0,voiceMatch);
+  f.y = guidedY(yToRatio(birdY)+comparison.pull);
+  f.bursts = f.bursts.filter(b => time-b.t < .48);
+  // The clock can pause or stall. Consume each result once, never replay a
+  // backlog of chimes, and never infer a catch from proximity to a coin.
+  while (noteJudgements[f.nextCatch]?.resolved) {
+    const i = f.nextCatch++, entry = noteJudgements[i];
+    const at = entry.guided?.caughtAt ?? entry.end;
+    if (entry.result.name === 'Miss' || time-at > .15) continue;
+    const phrase = songPlay().phrases.find(([,end]) => end === i);
+    const clear = phrase && noteJudgements.slice(phrase[0],i+1).every(n => n.result?.name !== 'Miss');
+    f.bursts.push({t:time,y:f.y,clear});
+    f.catchTime = time;
+    f.praise = entry.result.assisted ? 'Assisted catch!' : clear ? 'Phrase clear!' : entry.result.name + '!';
+    guidedChime(f,entry.note,false);
+  }
+  // A singer can center an assisted note while the original trail is still
+  // moving. Celebrate the upgrade once, without replaying its catch sound.
+  if (Number.isFinite(guided?.upgradedAt) && f.tunedIndex !== index && time-guided.upgradedAt < .15) {
+    f.tunedIndex = index;
+    f.catchTime = time;
+    f.praise = 'Tuned!';
+    f.bursts.push({t:time,y:f.y,tuned:true});
+  }
+  // A held note feeds small, cosmetic sparks. No points, no backfilling
+  // missed beads after a breath or a stalled frame.
+  if (f.on && (!micEnabled || guided.caughtAt != null) && time-f.lastTime <= MAX_OBSERVATION_GAP) {
+    const bead = Math.floor((time-active.t)/TRAIL_STEP);
+    const crossing = active.t + bead*TRAIL_STEP;
+    if (bead > 0 && bead <= flightBeads(active) && crossing > f.lastTime &&
+        time-crossing <= MAX_OBSERVATION_GAP && f.lastOn) {
+      f.bursts.push({t:time,y:f.y,small:true});
+      if (bead % 2 === 0 && time-f.catchTime > .18) guidedChime(f,active,true);
+    }
+  }
+  f.lastOn = f.on;
+  f.lastTime = Math.max(time,f.lastTime);
+  return f;
 }
 function updateComparison(time, activeIndex, midi, dt, realVoice) {
   const active = pipeSchedule[activeIndex];
   const cents = active && Number.isFinite(midi) ? 100*(midi-active.midi-songShift(currentSong)) : Infinity;
-  if (comparison.view === 'B') {
-    comparison.pull = comparisonPull(comparison.pull || 0,dt,realVoice ? cents : Infinity,
-      active ? active.ratio-yToRatio(birdY) : 0);
-  }
   const next = pipeSchedule.find(n => n.t > time);
   const name = note => SOLFEGE[laneIndex(note.ratio)];
   const warming = time < pipeSchedule[0].t;
@@ -3676,6 +3926,19 @@ function updateComparison(time, activeIndex, midi, dt, realVoice) {
   const grade = judgementFeedback.at(-1)?.text;
   let cue = !micEnabled ? active ? 'Hold ' + key + ' · ' + name(active) : warming ?
     'Try the pads or keys 1–6' : 'Release' : active ? 'Sing ' + freqToNoteName(hzOf(active.midi+songShift(currentSong))) : 'Listen';
+  if (comparison.view === 'B') {
+    const f = updateGuidedFlight(time,activeIndex,dt,realVoice,cents);
+    if (f.tuning) cue = f.move > 0 ? '↑ A little higher' : '↓ A little lower';
+    else if (f.trim) cue = '✓ In reach';
+    else if (active && f.on) cue = micEnabled ? '✓ Keep holding' : '✓ Hold ' + key + ' · ' + name(active);
+    else if (f.move) cue = (f.move > 0 ? '↑ Go higher' : '↓ Go lower') + (micEnabled ? '' : ' · ' + key);
+    else if (active && micEnabled) cue = 'Sing or hum ' + name(active);
+    compareEl('compareFeedback').classList.toggle('locked',f.on);
+    compareEl('compareAction').textContent = cue;
+    compareEl('compareGrade').textContent = grade === 'Miss' ? (f.on ? 'Nice recovery!' : 'Try the next coin') :
+      time-f.catchTime < .8 ? f.praise : micEnabled ? 'Voice' : 'Practice';
+    return;
+  }
   // One instruction for the note sounding now. The grade is explicitly for
   // the previous target, and the next pitch has its own separate cue above.
   if (micEnabled || comparison.view === 'D') {
@@ -3699,7 +3962,126 @@ function updateComparison(time, activeIndex, midi, dt, realVoice) {
   }
 }
 
+function drawFlightSpark(x,y,r,color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x,y-r);
+  ctx.lineTo(x+r*.3,y-r*.3); ctx.lineTo(x+r,y);
+  ctx.lineTo(x+r*.3,y+r*.3); ctx.lineTo(x,y+r);
+  ctx.lineTo(x-r*.3,y+r*.3); ctx.lineTo(x-r,y);
+  ctx.lineTo(x-r*.3,y-r*.3); ctx.closePath();
+  ctx.fill();
+}
+function drawGuidedFlight(f) {
+  const gate = birdX+60, beak = birdX+23;
+  const xAt = t => gate + (t-gameTime)*205;
+  ctx.save();
+  ctx.fillStyle = 'rgba(6,38,35,.23)';
+  ctx.fillRect(0,0,W,H);
+  ctx.lineCap = 'round';
+  // A dotted flight path bends between pitches. No pitch grid or hit line.
+  ctx.setLineDash([1,10]);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#e4fff2d9';
+  ctx.beginPath();
+  for (const [i,note] of pipeSchedule.entries()) {
+    const x = xAt(note.t), stop = xAt(note.end), y = guidedY(note.ratio);
+    if (x > W+30) break;
+    if (stop < gate) continue;
+    ctx.moveTo(Math.max(gate,x),y);
+    const next = pipeSchedule[i+1];
+    if (next && next.t-note.end < .3) {
+      const end = xAt(next.t), endY = guidedY(next.ratio);
+      const bend = Math.max(x,stop-38);
+      ctx.lineTo(Math.max(gate,bend),y);
+      ctx.bezierCurveTo((bend+end)/2,y,(bend+end)/2,endY,end,endY);
+    } else ctx.lineTo(stop,y);
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+  for (const [i,note] of pipeSchedule.entries()) {
+    if (note.end <= gameTime) continue;
+    const x = xAt(note.t), y = guidedY(note.ratio);
+    if (x > W+24) break;
+    const active = note.t <= gameTime;
+    const caught = noteJudgements[i].guided?.caughtAt != null;
+    const lock = active ? f.progress : 0;
+    // Hold beads accelerate into the beak during a match. At silence or
+    // a wrong note they simply drift by and fade at the original height.
+    for (let j=1;j<=flightBeads(note);j++) {
+      const due = note.t+j*TRAIL_STEP, bx = xAt(due);
+      if (bx > W+10 || bx < gate) continue;
+      const pull = lock * Math.max(0,1-(due-gameTime)/.15)**2;
+      const px = bx+(beak-gate)*pull, py = y+(f.y-y)*pull;
+      if (!caught && px < gate+20 && lock < .5) continue;
+      ctx.beginPath(); ctx.arc(px,py,8,0,Math.PI*2);
+      ctx.fillStyle = '#714819'; ctx.fill();
+      ctx.beginPath(); ctx.arc(px,py,6.5,0,Math.PI*2);
+      ctx.fillStyle = '#ffcd43'; ctx.fill();
+      drawFlightSpark(px,py,5,'#fffde5');
+    }
+    if (caught) continue;
+    const px = active ? gate+(beak-gate)*lock : x;
+    const py = y + (f.y-y)*lock;
+    ctx.save();
+    ctx.translate(px,py);
+    // In the 150 ms runs of repeated notes, yield space to the next coin.
+    // Misses fade in place, without drifting onto the bird.
+    const next = pipeSchedule[i+1];
+    const room = active && next?.ratio === note.ratio ? xAt(next.t)-px : Infinity;
+    const fade = Math.max(0,Math.min(1,(room-14)/23));
+    ctx.globalAlpha = fade;
+    const scale = Math.max(.01,(1 - .68*lock)*fade);
+    ctx.scale(scale,scale);
+    if (active) {
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = f.on ? '#95ffba' : '#fffde5';
+      ctx.beginPath(); ctx.arc(0,0,20+Math.sin(gameTime*11)*1.5,0,2*Math.PI); ctx.stroke();
+    }
+    drawCoin(0,0);
+    ctx.restore();
+  }
+  if (f.on) {
+    // Trailing motes and a warm rim stay lit throughout a sustained match.
+    for (let i=0;i<9;i++) {
+      const age = (gameTime*1.8+i/9)%1;
+      drawFlightSpark(birdX-23-age*77,f.y+Math.sin(i*7+age*4)*16,
+        (1-age)*7+1, i%2 ? '#fff2a3' : '#9fffd4');
+    }
+    ctx.shadowColor = '#ffe66e'; ctx.shadowBlur = 14;
+  }
+  const kick = Math.max(0,1-(gameTime-(f.catchTime ?? -1))/.28);
+  const pop = Math.sin(Math.PI*kick)*kick;
+  ctx.save();
+  ctx.translate(birdX+9*pop,f.y-6*pop);
+  ctx.scale(1+.22*pop,1+.12*pop);
+  drawBird(0,0,birdAngle-.29*pop);
+  ctx.restore();
+  ctx.shadowBlur = 0;
+  if (f.move) {
+    // Keep direction close to the bird even on a small screen.
+    ctx.strokeStyle = '#ffe697'; ctx.lineWidth = 5;
+    for (const d of [30,43]) {
+      const y = f.y-d*f.move;
+      ctx.beginPath(); ctx.moveTo(birdX+10,y);
+      ctx.lineTo(beak,y-9*f.move); ctx.lineTo(beak+13,y); ctx.stroke();
+    }
+  }
+  for (const b of f.bursts) {
+    const age = (gameTime-b.t)/(b.small ? .19 : b.clear ? .48 : .32);
+    if (age < 0 || age >= 1) continue;
+    const count = b.small ? 5 : b.clear ? 20 : 11;
+    ctx.globalAlpha = 1-age*age;
+    for (let i=0;i<count;i++) {
+      const angle = i*2*Math.PI/count;
+      const r = (b.small ? 6 : 14) + (1-(1-age)**2)*(b.small ? 22 : b.clear ? 74 : 40)*(i%2 ? .75 : 1);
+      drawFlightSpark(beak+Math.cos(angle)*r-age*30,b.y+Math.sin(angle)*r,
+        (b.small ? 4 : 8)*(1-age),i%2 ? '#fffde5' : b.clear || b.tuned ? '#82ffce' : '#ffd455');
+    }
+  }
+  ctx.restore();
+}
 function drawComparison() {
+  if (comparison.view === 'B') return drawGuidedFlight(comparison.flight);
   const classic = comparison.view === 'A', lanes = comparison.view === 'D';
   const xAt = t => HIT_ZONE_X + (t-gameTime)*(classic ? PIPE_SPEED*flightSpeed : 145);
   // Reserve a fixed strip below the playfield for feedback and large touch pads.
@@ -3743,17 +4125,6 @@ function drawComparison() {
         }
       }
     } else {
-      if (!classic) {
-        const next = pipeSchedule[i+1];
-        if (next && next.t-note.end < .3 && next.ratio !== note.ratio) {
-          const endX = xAt(next.t), endY = yAt(next.ratio), from = Math.max(x,stop-22);
-          ctx.beginPath(); ctx.moveTo(from,y);
-          ctx.bezierCurveTo(endX,y,from,endY,endX,endY);
-          ctx.lineWidth = 5; ctx.strokeStyle = '#cff7ebcc'; ctx.stroke();
-        }
-        line(x,y,stop-5,y,active ? '#ffe174' : '#b0f3db',10);
-        if (active) line(x,y,HIT_ZONE_X,y,'#fff8e7',6);
-      }
       if (x >= -COIN_R) {
         drawCoin(x,y);
         if (note.lyric && x > HIT_ZONE_X + 42 && x < W - 22) {
@@ -3776,7 +4147,7 @@ function drawComparison() {
     }
   }
   // D keeps the bird in a separate gutter so it cannot obscure an incoming bar.
-  ctx.translate(lanes ? 65 : birdX,yAt(yToRatio(birdY)+(comparison.pull || 0)));
+  ctx.translate(lanes ? 65 : birdX,yAt(yToRatio(birdY)));
   if (lanes) ctx.scale(.48,.48);
   drawBird(0,0,birdAngle);
   ctx.restore();
@@ -3801,6 +4172,7 @@ function startGame(song) {
   noteJudgements=pipeSchedule.map((n,i) => makeNoteJudgement(n,pipeSchedule[i+1]));
   judgementCounts={Perfect:0,Great:0,Good:0,Miss:0}; bestCombo=0;
   judgementFeedback=[]; judgementLastTime=gameTime; fallbackJudgementUsed=false;
+  if (isGuidedVoice()) comparison.guidance = {lastVoice:-Infinity};
   nextPipeIdx = 0;
   nextCoinIdx = 0;
   karaokeActiveIdx = -2;
@@ -3819,6 +4191,8 @@ function startGame(song) {
   pendingJumpSince = null;
   resetOvertoneGuard();
   resetVoiceLevel();
+  compareEl('compareHUD').classList.toggle('guided', comparison?.view === 'B');
+  compareEl('compareFeedback').classList.remove('locked');
   if (comparison) document.body?.classList.add('comparing');
   else startFlightLog();
   birdX = micEnabled ? BIRD_X_MIC : BIRD_X_KEY;

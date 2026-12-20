@@ -41,12 +41,14 @@ const {gameHarness} = require('./game-harness.cjs');
   const settings = run('JSON.stringify([currentSong,playMode,controlMode,guideEnabled,scoringMode,micEnabled])');
   const stored = Array.from(saved);
   for (const [piece,count,points] of [['twinkle',42,88],['jinglebells',51,115]]) {
-    for (const input of ['keys','voice','silence','wrong']) {
+    for (const input of ['keys','voice','silence','wrong','silentMic','wrongPitch','nearPitch']) {
+      const voice = ['voice','silentMic','wrongPitch','nearPitch'].includes(input);
+      const detune = input==='nearPitch' ? 1.3 : input==='wrongPitch' ? 4 : 0;
       let baseline;
       for (const view of ['A','B','D']) {
         await run(`
           comparisonClock=0;
-          Object.assign(comparisonChoice,{piece:'${piece}',view:'${view}',input:'${input==='voice'?'voice':'practice'}'});
+          Object.assign(comparisonChoice,{piece:'${piece}',view:'${view}',input:'${voice?'voice':'practice'}'});
           startComparison();
         `);
         assert.equal(run("state==='playing' && scoringMode==='relaxed' && !usesCoinScoring()"),true);
@@ -57,7 +59,8 @@ const {gameHarness} = require('./game-harness.cjs');
           micReady=micEnabled;
           detectPitch=()=>{
             const n=melodyNoteAt(comparisonClock);
-            return micEnabled && n && n.t<=comparisonClock && comparisonClock<n.end ? hzOf(n.midi+songShift(currentSong)) : -1;
+            return micEnabled && ${input!=='silentMic'} && n && n.t<=comparisonClock && comparisonClock<n.end ?
+              hzOf(n.midi+songShift(currentSong)+${detune}) : -1;
           };
           paused=true;gameLoop(1000);paused=false;
         `);
@@ -71,24 +74,29 @@ const {gameHarness} = require('./game-harness.cjs');
             keyRatio='${input}'==='keys' && active ? n.ratio :
               '${input}'==='wrong' && active ? pitchLane(n.midi-songTonicMidi(currentSong)+4) : -1;
             // A coincident bird or a held tap outside the pads cannot grant a hit.
-            if('${input}'==='silence' && active){ birdY=ratioToY(n.ratio);touchHeld=true; }
+            if(${input==='silence'||input==='silentMic'} && active){ birdY=ratioToY(n.ratio);touchHeld=true; }
             gameLoop(1000+f*1000/fps);
           }
           return JSON.stringify([score,bestCombo,noteJudgements.map(j=>j.result.name)]);
         })()`);
         if (baseline===undefined) baseline=summary;
-        assert.equal(summary,baseline,'identical grades across renderers');
+        const assisted = input==='nearPitch' && view==='B';
+        if (!assisted) assert.equal(summary,baseline,'identical grades on the controls');
         const [score,best,grades] = JSON.parse(summary);
         const right = input==='voice'||input==='keys';
-        assert.equal(score,right?points:0,piece+' '+view+' '+input);
-        assert.equal(best,right?count:0);
-        assert.ok(grades.every(g=>g===(right?'Perfect':'Miss')));
+        assert.equal(score,right?points:assisted?points/2:0,piece+' '+view+' '+input);
+        assert.equal(best,right||assisted?count:0);
+        assert.ok(grades.every(g=>g===(right?'Perfect':assisted?'Good':'Miss')));
+        assert.equal(run('noteJudgements.filter(e=>e.result.assisted).length'),assisted?count:0);
         assert.equal(run('state'),'compare');
         assert.equal(run('comparison'),null);
         assert.equal(run('JSON.stringify([currentSong,playMode,controlMode,guideEnabled,scoringMode,micEnabled])'),settings);
         assert.equal(run('flightLog'),null);
         assert.deepEqual(Array.from(saved),stored);
-        assert.match(element('compareResult').textContent,new RegExp('/'+count+' notes'));
+        const report = element('compareResult').textContent;
+        assert.match(report,new RegExp('/'+count+' notes'));
+        if (voice && view==='B') assert.ok(report.endsWith((assisted ? count : 0)+' assisted · 0 tuned'));
+        else assert.doesNotMatch(report,/assisted|tuned/);
       }
     }
   }
@@ -96,5 +104,5 @@ const {gameHarness} = require('./game-harness.cjs');
   await run('startComparison()');
   assert.equal(run('comparison'),null,'failed startup frees the chooser');
   assert.equal(run("state==='compare' && controlMode==='type' && playMode==='full'"),true);
-  console.log('PASS: comparison excerpt, bounded assistance, 24 runs across three views, equal grades, no collision credit, saved settings unchanged, no flight logs, failed startup.');
+  console.log('PASS: 42 runs, exact, silent and wrong controls, near-pitch rescue only in B voice, unchanged settings, no flight logs, failed startup.');
 })().catch(e=>{console.error(e);process.exitCode=1});

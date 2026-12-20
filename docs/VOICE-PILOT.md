@@ -1,12 +1,14 @@
-# OohWoo voice pilot · 2026-12-20.3
+# OohWoo voice pilot · 2026-12-20.4
 
 ## Try it in two minutes
 
 Run `start-game.bat` from this checkout. Check the version on the main menu. If another copy is using port 8080, run `python tools/serve.py 8090` here and open http://localhost:8090/index.html.
 
-Choose **Compare flights → Jingle Bells → B · Guided flight → Sing**. Play the same 22-second refrain once each with **B1 Original**, **B2 Arcade** and **B3 Direct**. Keep the key, volume and headphones the same. Humming is fine. Watch how quickly the bird turns on the first big drop, then how steady it stays on a long note. Pick the one you would play again. Twinkle is useful for a second check on long notes.
+1. Choose **Compare flights → Jingle Bells → C1 → Sing**. Optionally tick **Keep pitch log**. Play the 22-second refrain. Sing or hum naturally.
+2. At the result, tap **Save C1 log** if you opted in. Switch to **C2**, sing the same way, then save the second log. Keep the key, volume, microphone and headphones the same.
+3. Which run felt fairer? Note one time when a streak broke unexpectedly. If you want a reference, repeat using **B → B2 Arcade**. For a longer check, try Twinkle in reverse order.
 
-The play button, in-game cue and results identify the selected flight. Pause to leave early. Switching views keeps the last B selection until the page reloads. B1 is the default. **Practice** lets you compare the same controls with pads or keys 1–6 and no microphone.
+The play button, in-game cue and results identify the selected flight. Pause to leave early. The comparison opens in **C1 → Practice** with the microphone off. Use pads or keys 1–6 to try the controls. Switching views keeps the last B selection until the page reloads. B1 is the first B choice.
 
 | View | What to watch |
 |---|---|
@@ -14,9 +16,20 @@ The play button, in-game cue and results identify the selected flight. Pause to 
 | B1 · Original | Guided flight with the existing spring, speed limits and easing. |
 | B2 · Arcade | A short glide follows each trusted pitch. Turns start immediately, with some smoothing for wobbly notes. |
 | B3 · Direct | The bird moves to the trusted pitch on the next frame. A small pitch wobble is easier to see. |
+| C1 · Forgiving flight | Sing close to the original pitch. Watch for gold on accurate catches. |
+| C2 · Melody flight | Begin in a comfortable key. Follow Higher, Lower and Same. The backing stays in its original key. |
 | D · Karaoke lanes | Optional visual reference with the same judge as A. |
 
-All views share the key, chart, pitch reader and clock. All B choices use the same singing assist and scoring. Sing close to pull a coin into the beak, then follow the chevrons to tune a helped catch. Tap Chimes to mute the extra sounds. Switching to practice during a pause labels the result as practice. The comparison restores ordinary settings on exit and skips flight recording.
+All views share the backing, chart, pitch reader and clock. All B choices use the same singing assist and scoring. Sing close to pull a coin into the beak, then follow the chevrons to tune a helped catch. Tap Chimes to mute the extra sounds. Switching to practice during a pause labels the result as practice. The comparison restores ordinary settings on exit and skips the regular flight recorder.
+
+**Keep pitch log** is off by default. It keeps timing, pitch estimates, confidence, levels, combo and note decisions in page memory for the latest recorded voice-only run, including early exits. There is no audio or automatic upload. Save the JSON before the next recorded run replaces it. Saving, unticking the box or reloading clears the in-page copy. Mixed practice and voice runs are discarded. Only share logs privately.
+
+## What C rewards
+
+- Both use B2 movement and count a catch after 20% of the sounding note, capped at 145 ms. A breath of up to 110 ms can preserve progress without adding time. A capture gap breaks the hold. Silence earns zero. Movement between different notes matters. After a miss and 450 ms of observed silence during the melody, a close pitch can restart the phrase.
+- C1 accepts up to two semitones either side of the target. C2 learns the difference between the first stable catch and the chart. It allows smaller and larger jumps while checking direction and a five-semitone limit around that key. It can correct an early false start once, using two consistent holds before a confirmed turn. The backing track never changes key.
+- Every catch grows the combo. Gold rewards a mean absolute error of at most 65 cents during the catch in the mode's key. The C2 opening catch sets that key and earns gold. A shield saves an existing combo on one miss. The missed note still earns zero points. Five consecutive catches recharge the shield. Compare best combo and notes caught separately.
+- Run `node tests/arcade-judge.cjs`, `node tests/arcade-integration.cjs`, `node tests/arcade-feedback.cjs` and `node tests/comparison-diagnostics.cjs` for the C checks. These cannot establish how singing feels on a particular phone.
 
 Run `node tests/flight-responses.cjs` to check motion at 30, 60, 120 and 144 fps. This test supplies pitch readings directly and measures the time to cover 90% of the distance to two Jingle Bells notes. It excludes device capture and pitch estimation. Run `node tests/comparison.cjs` for the complete excerpts and scoring controls.
 

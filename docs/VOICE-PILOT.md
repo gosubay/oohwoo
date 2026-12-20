@@ -1,18 +1,28 @@
-# OohWoo voice pilot · 2026-12-20.1
+# OohWoo voice pilot · 2026-12-20.2
 
 ## Try it in two minutes
 
 Run `start-game.bat` from this checkout. Check the version on the main menu. If another copy is using port 8080, run `python tools/serve.py 8090` here and open http://localhost:8090/index.html.
 
-Choose **Compare flights → Jingle Bells → Sing** and allow microphone access. Try each view once. Sing or hum the same way each time. The guide plays the refrain twice. Use Twinkle if you prefer lyrics. Pause to leave a run. **Practice** uses the six touch pads or keys 1–6 without requesting a microphone. Switching to practice during a pause labels the result as practice.
+Choose **Compare flights → Jingle Bells → Sing**. Wear headphones, use one volume and keep the same key. Try **A** once and **B** twice. Hum if that is easier. On the first long note, start a little high, then follow the chevrons back down. On the next run, let four coins pass in silence before joining in. Pause to leave. Use Twinkle for longer holds.
 
 | View | What to watch |
 |---|---|
-| A · Classic | Follow the coins with the bird. This is a comparison control with the shared HUD. |
-| B · Guided flight | Follow the path and its holds. A close, trusted voice gets a small visual pull toward the line. |
-| D · Karaoke lanes | Match the bars at the white line. The trace shows pitch, the underline shows a matching stretch and the bird stays out of the way. |
+| A · Classic | Follow the gold coins. The standard Sing along judge uses timing, typical pitch and coverage. |
+| B · Guided flight | Sing close to pull a coin into the beak. Keep a note going for a trail. Follow the chevrons to tune a helped catch. Tap Chimes to mute the extra sounds. |
+| D · Karaoke lanes | Optional visual reference with the same judge as A. |
 
-All three share the same **Sing along** judge, selected key, song clock and rewards. The letter C was reserved for a pure karaoke concept. The pilot includes the hybrid D instead. The direction above the field describes the **next** note. The lower instruction describes **now**. “Last note” shows the previous result. A momentary match cannot guarantee a sustained hit. The comparison uses the current key settings and restores the ordinary game choices on exit. Comparison attempts skip flight recording. Never use participant recordings for the preference test.
+All three use the same key, clock and underlying bird dynamics. B adds an assist only when singing. **Practice** uses the six touch pads or keys 1–6 without requesting a microphone. Switching to practice during a pause labels the result as practice. The comparison restores ordinary settings on exit and skips flight recording.
+
+## What B rewards
+
+- A catch needs trusted voice during the sounding note for 22% of its length, limited to 50–135 ms. An interruption of up to 80 ms can preserve unfinished progress. It adds no voiced time. Missing capture breaks a hold.
+- The starting allowance is 145 cents. After 80 ms each on two different targets with similar signed offsets, a phrase can widen one side by up to 65 cents. The song and the displayed advice stay in the original key. Changing notes requires movement or a clear correction of a previous overshoot. Repeated pitches can be held.
+- A near catch keeps the combo and earns half base credit. Great earns 0.8 and Perfect earns 1. A helped catch becomes Great once if the singer returns within 65 cents of the original target for 120 continuous ms before the note ends. The gain uses the original multiplier. It adds no second hit or combo. Very short notes can end before a correction is possible.
+- The summary counts remaining assisted catches and successful corrections separately. Holding for sparks gives no extra points. Chimes are optional, last only for this page session and use the backing audio context. Test for speaker bleed on real devices.
+- B measures a successful catch, not whole-note accuracy. An early catch can cut either way. A later wobble will not remove a hit, and a late correction on a very short note can go unrecognized. Compare sustained singing separately. Never rank a B score against A or D.
+
+## Excerpts
 
 Twinkle uses the existing 42-note Quick play and its original lead-in. Jingle uses events 46 through 96, zero-based, from the 97-note full practice. Moving these together by 19.20 s gives a 2 s piano lead-in and a 21.8 s clip. No earlier verse is rendered. The usual 1.7 s launch delay is separate. Jingle's Short practice starts with the verse and is a different test.
 
@@ -42,24 +52,13 @@ Completed regular runs now include `noteGrades` in chart order. Older logs provi
 
 Run the Node suites in `tests/` (excluding the harness), plus `python tests/chart-builder.py` and `python tests/chart-refinement.py`. The chart test needs the existing local original Twinkle MP3. The synthetic pitch suite writes its timing report. Run it in a disposable test copy to avoid replacing stored evidence.
 
-## P2 and P3 · Decide which view is worth keeping
+## P2 and P3 · Does the flight help?
 
-Before comparing preferences, require identical scores for the same input across all three views. Verify the cue responds on the next rendered frame, a miss stays associated with its own note and silence or one held pitch cannot collect a changing melody. The clean vocal stem and digital controls exercise timing and wiring. The deciding evidence comes from people.
+Require the same excerpt timing, exact-input points and silent results across all three views. Verify the new judge with `node tests/guided-voice.cjs`, the visible and audio response with `node tests/guided-feedback.cjs`, and the three controls with `node tests/comparison.cjs`. A held pitch may earn repeats but cannot collect the changing tune. B must label help and keep the sung pitch independent of the animated bird.
 
-Use eight casual singers in two self-selected comfortable ranges. Include karaoke avoiders. Keep settings fixed within each person. Start with a fresh browser profile without a prior voice setup, choose a comfortable key per song and use the same device, output route, volume and orientation for all views. Use the complete pilot clips. Each row is one session.
+Use eight casual singers across two comfortable ranges, including karaoke avoiders. Within each range, give two people A first and two B first. Within each pair, alternate which of the two songs starts. Keep key, device, output route, orientation and volume fixed per singer. Give no steering lesson. Ask what to do on one high and one low note, what a missed coin meant and which version they would replay. Offer a voluntary replay or the chance to finish. Keep anonymous counts only. Keep ordinary confusion in the results.
 
-| Slot | Register | Views | Song order within each view |
-|---|---|---|---|
-| 1 | Lower | A B D | Twinkle, Jingle |
-| 2 | Higher | D B A | Jingle, Twinkle |
-| 3 | Lower | B D A | Jingle, Twinkle |
-| 4 | Higher | A D B | Twinkle, Jingle |
-| 5 | Lower | D B A | Twinkle, Jingle |
-| 6 | Higher | A B D | Jingle, Twinkle |
-| 7 | Lower | D A B | Jingle, Twinkle |
-| 8 | Higher | B A D | Twinkle, Jingle |
-
-Ask singers to sing or hum comfortably. Give no steering lesson. Ask how to correct one high and one low example in each view, with no coaching. Ask what a miss meant. Offer an optional replay or the chance to finish, then ask which view they would choose again. Keep anonymous counts of first voluntary sung replay, preference versus A and both directions correct. Allow ties and no preference. Replace equipment failures and withdrawals, retain ordinary confusion or poor performance. Require eight complete sessions, **6/8 preferring the candidate over A, 6/8 voluntarily replaying it and 7/8 getting both corrections right**, plus owner voice acceptance. Otherwise keep the control and retest. These are decision thresholds for a small pilot. Check children separately with supervision.
+Require eight complete sessions, 6/8 preferring B, 6/8 voluntarily replaying B and 7/8 understanding both corrections, plus owner voice acceptance. These are small-pilot decision thresholds. Test children separately with supervision. To assess learning, repeat a matched A clip after B and compare unassisted pitch and sustained matching against a group repeating A alone. More B points or a successful correction during B cannot establish improvement on a later unassisted attempt.
 
 ## P4 · Device and song review before release
 

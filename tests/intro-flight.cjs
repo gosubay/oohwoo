@@ -24,4 +24,9 @@ run('startGame("twinkle");gameTime=0;singingToRatio(hzOf(62));');
 assert.equal(run('registerOffset'),0);
 now+=30;run('singingToRatio(-1)');now+=100;run('singingToRatio(hzOf(62))');
 assert.equal(run('registerOffset'),0,'silence resets stability evidence');
+// A low scoop into G3 on a chart spanning G3–A4 is ambiguous in the
+// intro. It must not send the bird to the top and back to the bottom.
+run("songPreferences.jinglebells=0; playMode='full'; startGame('jinglebells'); gameTime=1");
+for (let i=0; i<14; i++) { now+=10; run('singingToRatio(hzOf(54))'); }
+assert.equal(run('registerOffset'),0,'a semitone below the range is not proof of another octave');
 console.log('PASS: stable intro octave alignment, live high/low movement, no scores/combos, locked octave and retry/silence reset.');

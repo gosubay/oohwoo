@@ -26,7 +26,8 @@ for(const mode of ['full','quick'])for(const key of keys){
   schedule.forEach((n,i)=>assert.ok(Math.abs(pitches[i]-run(`hzOf(${n.midi}+songShift('${key}'))`))<1e-8));
   if(key!=='twinkle'||mode==='full'){
     const before=run(`songShift('${key}')`);run('adjustSongKey(-1)');
-    assert.equal(run(`songShift('${key}')`),Math.max(-36,before-12));
+    const safe=schedule.every(n=>440*2**((n.midi+before-12-69)/12)>=80);
+    assert.equal(run(`songShift('${key}')`),safe?before-12:before);
     assert.equal(run(`backingKey(songShift('${key}'))`),0,'original backing pitch class');
   }
   // Exercise the real game loop through every note and the deliberate ending.

@@ -1,18 +1,24 @@
-# OohWoo voice pilot · 2026-12-20.2
+# OohWoo voice pilot · 2026-12-20.3
 
 ## Try it in two minutes
 
 Run `start-game.bat` from this checkout. Check the version on the main menu. If another copy is using port 8080, run `python tools/serve.py 8090` here and open http://localhost:8090/index.html.
 
-Choose **Compare flights → Jingle Bells → Sing**. Wear headphones, use one volume and keep the same key. Try **A** once and **B** twice. Hum if that is easier. On the first long note, start a little high, then follow the chevrons back down. On the next run, let four coins pass in silence before joining in. Pause to leave. Use Twinkle for longer holds.
+Choose **Compare flights → Jingle Bells → B · Guided flight → Sing**. Play the same 22-second refrain once each with **B1 Original**, **B2 Arcade** and **B3 Direct**. Keep the key, volume and headphones the same. Humming is fine. Watch how quickly the bird turns on the first big drop, then how steady it stays on a long note. Pick the one you would play again. Twinkle is useful for a second check on long notes.
+
+The play button, in-game cue and results identify the selected flight. Pause to leave early. Switching views keeps the last B selection until the page reloads. B1 is the default. **Practice** lets you compare the same controls with pads or keys 1–6 and no microphone.
 
 | View | What to watch |
 |---|---|
 | A · Classic | Follow the gold coins. The standard Sing along judge uses timing, typical pitch and coverage. |
-| B · Guided flight | Sing close to pull a coin into the beak. Keep a note going for a trail. Follow the chevrons to tune a helped catch. Tap Chimes to mute the extra sounds. |
+| B1 · Original | Guided flight with the existing spring, speed limits and easing. |
+| B2 · Arcade | A short glide follows each trusted pitch. Turns start immediately, with some smoothing for wobbly notes. |
+| B3 · Direct | The bird moves to the trusted pitch on the next frame. A small pitch wobble is easier to see. |
 | D · Karaoke lanes | Optional visual reference with the same judge as A. |
 
-All three use the same key, clock and underlying bird dynamics. B adds an assist only when singing. **Practice** uses the six touch pads or keys 1–6 without requesting a microphone. Switching to practice during a pause labels the result as practice. The comparison restores ordinary settings on exit and skips flight recording.
+All views share the key, chart, pitch reader and clock. All B choices use the same singing assist and scoring. Sing close to pull a coin into the beak, then follow the chevrons to tune a helped catch. Tap Chimes to mute the extra sounds. Switching to practice during a pause labels the result as practice. The comparison restores ordinary settings on exit and skips flight recording.
+
+Run `node tests/flight-responses.cjs` to check motion at 30, 60, 120 and 144 fps. This test supplies pitch readings directly and measures the time to cover 90% of the distance to two Jingle Bells notes. It excludes device capture and pitch estimation. Run `node tests/comparison.cjs` for the complete excerpts and scoring controls.
 
 ## What B rewards
 

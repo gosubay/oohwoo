@@ -385,7 +385,7 @@
   .typing-actions button { padding:5px;border:1px solid #72ca9f;border-radius:5px;color:white;background:#245b45; }
   body.typing-playing #pitchMeter, body.typing-playing #noteHint, body.typing-playing #micStatus, body.typing-playing #pitchFeedback, body.typing-playing #btnMicToggleHud, body.typing-playing #micIndicator, body.typing-playing #karaokeBar { display:none!important; }
   body.typing-results #completeComfortMessage, body.typing-results #screenComplete .range-actions { display:none; }
-  /* Three views, one scoring rule. Keep controls outside the moving playfield. */
+  /* Keep comparison controls outside the moving playfield. */
   #screenMain .title {font-size:49px;white-space:nowrap}
   #screenMain .subtitle {margin-bottom:14px}
   #btnCompare {font-size:18px;padding:10px 24px;width:260px;min-height:66px}
@@ -405,7 +405,11 @@
   }
   #screenCompare button:focus-visible, #comparePads button:focus-visible, #btnSongPause:focus-visible {outline:3px solid white;outline-offset:2px}
   #screenCompare button:disabled {opacity:.6}
-  #compareViews button {text-align:left;padding-left:20px}
+  #compareViews > button {text-align:left;padding-left:20px}
+  #compareMotion[hidden] {display:none}
+  #compareMotion {gap:6px}
+  #compareMotion button {padding:7px 4px;min-width:0}
+  #compareMotion button[aria-pressed=true] {background:#95edbb;border-color:#95edbb;box-shadow:inset 0 -5px #55b889}
   #compareResult {min-height:70px;display:flex;align-items:center;text-align:center}
   #screenCompare #compareStart {background:#95edbb;color:#12362f;flex:2}
   #screenCompare #compareStart small {font-size:16px}
@@ -597,7 +601,12 @@
       </div>
       <div id="compareViews" class="compare-options" role="group" aria-label="Flight view">
         <button data-view="A">A · Classic<small>Follow the gold coins.</small></button>
-        <button data-view="B">B · Guided flight<small>Sing close to catch. Tune to earn more.</small></button>
+        <button data-view="B" aria-controls="compareMotion">B · Guided flight<small>Try three ways to steer the bird.</small></button>
+        <div id="compareMotion" class="compare-options" role="group" aria-label="Guided flight movement" hidden>
+          <button data-motion="B1">B1<small>Original</small></button>
+          <button data-motion="B2">B2<small>Arcade</small></button>
+          <button data-motion="B3">B3<small>Direct</small></button>
+        </div>
         <button data-view="D">D · Karaoke lanes<small>Match the bars with your pitch line.</small></button>
       </div>
       <div class="compare-options" role="group" aria-label="Input">
@@ -3468,6 +3477,25 @@ function yToRatio(y) {
   return low + (1 - (y - PLAY_TOP - BIRD_R) / (PLAY_H - 2 * BIRD_R)) * (high - low);
 }
 
+function quickFlightMotion() {
+  if (comparison?.view !== 'B') return null;
+  return comparison.motion === 'B2' || comparison.motion === 'B3' ? comparison.motion : null;
+}
+
+// Guided comparison only. One ease replaces both the pitch filter and spring
+// in Arcade (90% in 64 ms). Direct follows the same target on this frame.
+function followQuickPitch(motion, dt, keyActive, pitchTrusted) {
+  if (keyActive) flightRatioFiltered = null;
+  else if (pitchTrusted) flightRatioFiltered = pitchRatioSmooth;
+  // A dropout or unconfirmed jump can only finish the last trusted move.
+  const ratio = keyActive ? keyRatio : flightRatioFiltered;
+  if (ratio === null) return;
+  const target = ratioToY(Math.max(laneWindow()[0],Math.min(laneWindow()[1],ratio)));
+  const amount = motion === 'B3' ? 1 : 1 - Math.exp(-dt / .028);
+  birdY += (target - birdY) * amount;
+  birdVY = 0; // Position control. Never carry a fast turn into the silent glide.
+}
+
 function followPitch(targetY, dt, maxSpeed = BIRD_MAX_SPEED) {
   if (dt <= 0) return;
   // Exact critically damped spring. The bird's speed is never cut or reset, so a change of
@@ -3560,7 +3588,7 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2026-12-20.2';
+const GAME_BUILD = '2026-12-20.3';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.
@@ -3651,25 +3679,38 @@ document.getElementById('btnFlightLog').addEventListener('click', downloadFlight
 document.getElementById('btnFlightLogMain').addEventListener('click', downloadFlightLog);
 
 // COMPARISON. Preferences and the last result stay in this page only.
-// B voice alone adds a singing assist to the common schedule, microphone and flight dynamics.
+// B1–B3 share the same singing assist. The motion choice is local to Guided flight.
 let comparison = null;
-const comparisonChoice = {piece:'jinglebells',view:'A',input:'practice'};
+const comparisonChoice = {piece:'jinglebells',view:'A',input:'practice',motion:'B1'};
+const motionHints = {
+  B1:'The original, slower swoop.',
+  B2:'Quick turns with a little glide.',
+  B3:'The bird follows pitch almost instantly.'
+};
+function comparisonLabel(run) {
+  return run.view === 'B' ? run.motion ?? 'B1' : run.view;
+}
 const compareEl = id => document.getElementById(id);
 const comparePads = document.querySelectorAll('#comparePads [data-pad]');
 function showComparison(message = '') {
   state = 'compare';
   showScreen('compare');
+  const guided = comparisonChoice.view === 'B';
+  compareEl('compareMotion').hidden = !guided;
   for (const field of Object.keys(comparisonChoice)) {
     for (const button of document.querySelectorAll('#screenCompare [data-' + field + ']')) {
       button.setAttribute('aria-pressed', String(comparisonChoice[field] === button.dataset[field]));
     }
   }
-  compareEl('compareResult').textContent = message || (comparisonChoice.input === 'practice'
-    ? 'Hold the matching pad or key 1–6. Release for rests. The mic stays off.'
-    : comparisonChoice.view === 'B'
-      ? 'Close notes keep your combo. Follow the arrows to earn more. Headphones help.'
-      : 'Sing or hum along. Headphones help the mic hear you clearly.');
-  compareEl('compareStart').textContent = 'Play ' + comparisonChoice.view;
+  const practice = comparisonChoice.input === 'practice';
+  const hint = guided
+    ? motionHints[comparisonChoice.motion] + (practice
+      ? ' Hold a pad or key 1–6. Mic off.'
+      : ' Sing close to catch. Tune to earn more.')
+    : practice ? 'Hold the matching pad or key 1–6. Release for rests. The mic stays off.'
+      : 'Sing or hum along. Headphones help the mic hear you clearly.';
+  compareEl('compareResult').textContent = message || hint;
+  compareEl('compareStart').textContent = 'Play ' + comparisonLabel(comparisonChoice);
 }
 function clearComparisonPads() {
   heldKeys.clear();
@@ -3729,7 +3770,7 @@ function completeComparison() {
   const assisted = noteJudgements.filter(j => j.result?.assisted).length;
   const tuned = noteJudgements.filter(j => j.guided?.upgradedAt != null).length;
   const details = guided ? assisted + ' assisted · ' + tuned + ' tuned' : 'Try another view.';
-  exitComparison(piece + ' · ' + comparison.view + ' · ' + input + ' — ' +
+  exitComparison(piece + ' · ' + comparisonLabel(comparison) + ' · ' + input + ' — ' +
     result.hits + '/' + result.total + ' notes, ' + formatScore(score) + ' points. Best combo ' + bestCombo + '. ' + details);
 }
 compareEl('btnCompare').addEventListener('click', () => {
@@ -3863,9 +3904,18 @@ function updateGuidedFlight(time, index, dt, realVoice, cents) {
   // matching pad, but only a resolved hit can make a full burst or chime.
   f.progress = !f.on ? 0 : micEnabled ? guided.progress :
     Math.min(1,(time-active.t)/.10);
-  comparison.pull = comparisonPull(comparison.pull || 0,dt,cents,
-    active ? active.ratio-yToRatio(birdY) : 0,voiceMatch);
-  f.y = guidedY(yToRatio(birdY)+comparison.pull);
+  const ratio = yToRatio(birdY);
+  // With quick steering, correct only the pitch error. Pulling on the
+  // remaining travel would speed up Arcade and coast past a Direct turn.
+  const quick = quickFlightMotion();
+  const gap = active ? active.ratio - (quick ? flightRatioFiltered ?? ratio : ratio) : 0;
+  comparison.pull = comparisonPull(comparison.pull || 0,dt,cents,gap,voiceMatch);
+  if (quick && realVoice) {
+    const limit = voiceMatch ? active.ratio - ratio : 0;
+    if (limit * comparison.pull <= 0) comparison.pull = 0;
+    else if (Math.abs(comparison.pull) > Math.abs(limit)) comparison.pull = limit;
+  }
+  f.y = guidedY(ratio+comparison.pull);
   f.bursts = f.bursts.filter(b => time-b.t < .48);
   // The clock can pause or stall. Consume each result once, never replay a
   // backlog of chimes, and never infer a catch from proximity to a coin.
@@ -3913,7 +3963,7 @@ function updateComparison(time, activeIndex, midi, dt, realVoice) {
     warming ? 'Ready in ' + Math.ceil(pipeSchedule[0].t-time) : next ? 'Breathe' : 'Finish';
   const move = active && next ? next.midi > active.midi ? 'Next ↑' :
     next.midi < active.midi ? 'Next ↓' : 'Next →' : 'Next';
-  compareEl('compareNow').textContent = comparison.view + ' · ' + label;
+  compareEl('compareNow').textContent = comparisonLabel(comparison) + ' · ' + label;
   compareEl('compareNext').textContent = next ? move + ' · ' + name(next) +
     (next.lyric ? ' · ' + next.lyric : '') : active ? 'Hold the final note' : 'Well done!';
   document.body?.classList.toggle('practice', !micEnabled);
@@ -4712,16 +4762,19 @@ function gameLoop(ts) {
 
     const prevBirdY = birdY;
 
-    // A damped spring eases in and out while preserving controlled momentum.
+    const quick = quickFlightMotion();
     if (micSinging || keyActive || touchActive) glideSeconds = 0;
     if (micSinging || keyActive) {
-      if (keyActive) flightRatioFiltered = null;
-      const targetRatio = keyActive ? keyRatio : rawPitch > 0
-        ? steadyFlightRatio(pitchRatioSmooth, dt, freshAttack) : flightRatioFiltered ?? pitchRatioSmooth;
-      const targetY = ratioToY(Math.max(laneWindow()[0],Math.min(laneWindow()[1],targetRatio))); // Off-range singing goes gently to an edge, not an off-screen target.
-      attackSeconds = freshAttack && !keyActive ? 0 : attackSeconds + dt;
-      const attackEase = keyActive ? 1 : Math.min(1, ATTACK_START_SPEED + attackSeconds / ATTACK_EASE_SECONDS);
-      followPitch(targetY, dt, BIRD_MAX_SPEED * attackEase);
+      if (quick) followQuickPitch(quick, dt, keyActive, pitchTrusted);
+      else {
+        if (keyActive) flightRatioFiltered = null;
+        const targetRatio = keyActive ? keyRatio : rawPitch > 0
+          ? steadyFlightRatio(pitchRatioSmooth, dt, freshAttack) : flightRatioFiltered ?? pitchRatioSmooth;
+        const targetY = ratioToY(Math.max(laneWindow()[0],Math.min(laneWindow()[1],targetRatio))); // Off-range singing goes gently to an edge, not an off-screen target.
+        attackSeconds = freshAttack && !keyActive ? 0 : attackSeconds + dt;
+        const attackEase = keyActive ? 1 : Math.min(1, ATTACK_START_SPEED + attackSeconds / ATTACK_EASE_SECONDS);
+        followPitch(targetY, dt, BIRD_MAX_SPEED * attackEase);
+      }
       setMicIndicator(sample?.midi != null ? 'active' : micEnabled && micReady ? 'ready' : 'off');
       micStatus.textContent = keyActive ? '🎹 Key ' + [...heldKeys].join('+') : '🎤 ' + SOLFEGE[laneIndex(pitchRatioSmooth)];
     } else if (touchActive) {

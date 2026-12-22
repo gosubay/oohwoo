@@ -43,6 +43,71 @@ the game, and it saves each run's flight log (see "Version label and flight reco
 - `initMic()` — called on song card click (user gesture), not page load
 - `ensureMicRunning()` — resumes suspended AudioContext
 
+## Where the game is published (checked 2026-12-22)
+
+- Live game: <https://oohwoo.galvingames.workers.dev/> (Cloudflare). **Pushing to `main` on GitHub publishes
+  it by itself** within a minute or two; there is no publish command. Details: `docs/CLOUDFLARE.md`.
+- A second copy is at <https://gosubay.github.io/oohwoo/> (GitHub Pages, also from `main`).
+- After a push, open the live address and check the menu shows the new "Version ...".
+- The Jio Kaki copy of OohWoo is a separate project. Fix this one first (Galvin, 2026-12-22).
+
+## Microphone: echo cancelling stays OFF (rule set 2026-12-22)
+
+- **Rule: the microphone is opened raw** (`MIC_ECHO_CANCELLING` in `index.html`, used by `initMic`): no echo
+  cancelling, no noise suppression, no automatic gain. Do not turn echo cancelling back on.
+- Why: the browser's echo canceller removes from the microphone whatever matches the music the page is
+  playing. A voice singing that tune in tune matches it, so the better the player sang, the less the game
+  heard. Measured with the bench below, same synthetic singer, Jingle Bells (Melody practice, 97 notes):
+
+  | Microphone hears | Echo cancelling | Notes hit | Voice heard while a note was due |
+  | --- | --- | --- | --- |
+  | singer + music from speakers | on | 41 of 97 | 51% |
+  | singer + music from speakers | off | 96 of 97 | 93% |
+  | singer only (headphones) | on | 55 of 97 | 54% |
+  | singer only (headphones) | off | 95 of 97 | - |
+
+  Galvin's real run of 2026-12-08 (39 of 98 hit, voice heard 49%) shows the same thing: his voice at full
+  loudness, cut to dead silence within 50 ms of arriving on the note, twice in a row on "Jingle bells".
+  The octave misreads the overtone guard was built for (voice read at 3x or 4x its pitch) also appear only
+  with echo cancelling on (10% of readings on, 0% off): they were a side effect of it.
+  The fixed game itself (build 2026-12-22.1, its own settings, singer + music): 97 of 97.
+- Twinkle (Full song, 84 notes, the real vocal recording as the singer), score out of 100:
+
+  | Microphone hears | Echo cancelling on | Echo cancelling off |
+  | --- | --- | --- |
+  | singer only (headphones) | 61 (72 notes hit) | **96** (82 notes hit) |
+  | singer + music from speakers | 55 (73 hit) | 61 (78 hit) |
+
+- **Second problem, not fixed:** music reaching the microphone from loudspeakers costs about as much as
+  echo cancelling did on a recorded song (96 down to 61 above), because the pitch reader hears the
+  instruments between and under the words. Headphones remove it. On speakers with nobody singing, the
+  carol piano (it plays the tune) hit 97 of 97 notes by itself at a strong leak; Twinkle's backing hit 5 of
+  84, and the "Too quiet" hint stayed up the whole song. No guard is built yet (Galvin's decision, see
+  HANDOFF).
+- To compare on any device without a new version: add `?echo=on` to the address. Every flight log records
+  the setting actually in force (`mic.settings.echoCancellation`).
+- **Not checked on a phone or with a real microphone:** the bench uses a real Chrome and its real sound
+  processing, but a file instead of a microphone and a simulated leak (the music 60 ms late, quieter).
+
+## Microphone bench (added 2026-12-22): test the real browser sound path without singing
+
+- `tools/mic-bench/make-mic-file.cjs` writes a WAV with a synthetic singer singing a carol's chart, with or
+  without the game's own piano mixed in as speaker leak. `tools/mic-bench/run.cjs` opens a throwaway Chrome
+  (temporary profile, your own Chrome is untouched) that uses the WAV as its microphone, plays the song on
+  the local game and prints the notes hit. The run saves a normal flight log.
+
+  ```bash
+  python tools/serve.py 8080                                                   # the game, in another window
+  node tools/mic-bench/make-mic-file.cjs mic.wav jinglebells full 0.25 0.5     # voice 0.25, leak 0.5
+  node tools/mic-bench/run.cjs mic.wav game                                    # game = the game's own settings
+  node tools/mic-bench/run.cjs mic.wav on                                      # force echo cancelling on
+  ```
+- The music plays out loud for the whole song. With `muted` as the last word echo cancelling has nothing to
+  cancel and the comparison shows nothing (measured: 96 of 97 either way).
+- Use it before claiming any change to microphone handling or the pitch reader works. Tests in `tests/`
+  feed the game clean pitch numbers and cannot see this kind of fault: they all passed while the real
+  game lost half the voice.
+
 ## Bird "feel" physics (`followPitch` and `gameLoop` in `index.html`)
 
 Re-tuned 2026-12-07 after Galvin's playtest ("not smooth, wonky when it rises or descends, no smooth

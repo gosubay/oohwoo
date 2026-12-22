@@ -2147,6 +2147,15 @@ const NOTE_FREQS = {
 };
 const MIN_FREQ = 80, MAX_FREQ = 1600; // includes the high guide range; octave equivalents are accepted
 
+// Echo cancelling is OFF (2026-12-22). The browser's echo canceller removes whatever matches the
+// music the page is playing, and a voice singing that tune in tune matches it. Measured with
+// tools/mic-bench on Jingle Bells, same singer: 56 of 97 notes lost with it on, 1 with it off, and
+// with it on the cut-off voice was also misread octaves away. Galvin's real run (59 of 98 lost)
+// shows the same cut-offs. Cost: through loudspeakers the microphone also hears the music, which
+// can count as singing while the player is silent. Add ?echo=on to the address to compare.
+const MIC_ECHO_CANCELLING = (() => {
+  try { return new URLSearchParams(location.search).get('echo') === 'on'; } catch (_) { return false; }
+})();
 let micEpoch = 0, cancelMicWait = null, openingMic = null, micReason = '';
 function getCaptureStatus() {
   return {state:!micEnabled ? 'off' : micReady ? 'ready' : micInitPromise ? 'pending' : 'idle',
@@ -2193,9 +2202,9 @@ function initMic() {
     let capture;
     try {
       micStatus.textContent = 'Requesting microphone...';
-      // Best-effort echo cancellation reduces speaker leakage; disable AGC/noise
+      // The raw microphone: no echo cancelling (see MIC_ECHO_CANCELLING); disable AGC/noise
       // suppression where supported to preserve soft sustained singing.
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false }, video: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: MIC_ECHO_CANCELLING, noiseSuppression: false, autoGainControl: false }, video: false });
       capture = {stream};
       if (id !== micEpoch) { disposeCapture(capture); return false; }
       openingMic = capture;
@@ -3825,7 +3834,7 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2026-12-20.4';
+const GAME_BUILD = '2026-12-22.1';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.

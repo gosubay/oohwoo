@@ -1,6 +1,45 @@
 # HANDOFF — OohWoo
 
-Last updated: 2026-12-07 (SGT)
+Last updated: 2026-12-22 (SGT)
+
+## Echo cancelling was eating the voice (2026-12-22, build 2026-12-22.1)
+
+- Galvin, 2026-12-22: Codex could not fix it, it still does not play well; fix the original OohWoo on
+  Cloudflare first, leave the Jio Kaki copy alone.
+- **Root cause found and fixed.** The microphone was opened with the browser's echo cancelling on. It
+  removes whatever matches the music the page plays, and in-tune singing matches it. Every fix since
+  2026-12-07 (bird smoothing, overtone guard, faint hint, Codex's seven comparison flights and forgiving
+  judges) worked on what was left of the voice afterwards. Now off: `MIC_ECHO_CANCELLING` in `index.html`.
+- Proof, same synthetic singer through a real Chrome (new tool `tools/mic-bench/`, see CLAUDE.md):
+  Jingle Bells 41 of 97 notes hit with it on, 97 of 97 on the fixed game. Galvin's real 2026-12-08 run was
+  39 of 98, with the same signature: voice at full loudness cut to dead silence within 50 ms of landing on
+  the note (30.9 s and 32.1 s). The "voice read at 3x its pitch" misreads also only happen with it on.
+  Full tables: CLAUDE.md, "Microphone: echo cancelling stays OFF".
+- Automatically checked: all 34 `tests/*.cjs`; menu shows Version 2026-12-22.1 with no console errors;
+  `?echo=on` switches it back for comparison. **Not checked with a real microphone or on a phone.** No
+  physical microphone was plugged into the PC on 2026-12-22 (only the Steam virtual one).
+- **Not fixed, second problem of similar size on recorded songs: the music itself reaching the microphone
+  from loudspeakers.** Twinkle on the bench, score out of 100: headphones 96, speakers 61 (it was 55 with
+  echo cancelling on). On speakers with nobody singing, the carol piano alone hit 97 of 97 notes.
+  Recommended next step, waiting on Galvin's yes: (1) a "Best with headphones" line on the song screen,
+  (2) a loudness guard that ignores sound much quieter than the player's own singing, measured on the
+  bench before and after. Neither is built.
+- **Next for Galvin:** play one carol and one normal song on the live site, once with headphones, and say
+  how it feels. From `start-game.bat` the run saves its own log.
+- Bench runs of 2026-12-22 are in `debug-logs/flight-20261222-*.json` (not in git). Bench music plays out
+  loud on the PC for the length of each song.
+
+## Where it is published (checked 2026-12-22)
+
+- Live: <https://oohwoo.galvingames.workers.dev/>. Pushing `main` publishes it (Cloudflare Workers
+  Builds, set up by Codex on 2026-12-20, `wrangler.jsonc` + `.assetsignore` in the repo root,
+  `docs/CLOUDFLARE.md`). Second copy: <https://gosubay.github.io/oohwoo/>.
+- The 2026-12-07 plan (`play.oohwoo.workers.dev`, `oohwoo.pages.dev`, `oohwoo.brofighters.workers.dev`)
+  is dead: none of those addresses exist. The untracked `cloudflare/` folder holds that old plan's
+  scripts and is not used by anything. Left in place, not deleted.
+- This folder was 12 commits behind GitHub at the start of the 2026-12-22 session (Codex's work of
+  2026-12-20: Compare flights A / B1-B3 / C1-C2 / D, `docs/VOICE-PILOT.md`). **Always `git pull` first.**
+- `AGENTS.md` (what Codex reads) is a stale short copy of CLAUDE.md and has none of the rules.
 
 ## Faint-voice hint (2026-12-08, build 2026-12-08.2)
 
@@ -249,7 +288,7 @@ Findings so far, from the log replayed note by note (no game code changed, nothi
   (he started the phrase on its pickup note at 8.9 s); a fresh run is the real test.
 - The rest: in tune, but notes are 0.3 s long, he sings them short (about 150 ms) and up to 100 ms early or
   late, so too little of the note window is covered (strict grading needs 35% for Good).
-- UNPROVEN suspicion, check next: the microphone is opened with `echoCancellation: true` (`initMic`). The
+- PROVEN 2026-12-22 (see top section; echo cancelling is now off). Was: the microphone is opened with `echoCancellation: true` (`initMic`). The
   browser may be muting his voice when he sings the same notes the speakers play. Pattern at 31-33 s: "Jin-"
   heard, "-gle bells" silent, twice. It could also explain the faint first 40 s of the Twinkle run.
   Test: one run with headphones, or a build with echo cancellation off, then compare loudness in the log.

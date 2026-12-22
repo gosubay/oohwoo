@@ -3,9 +3,9 @@ const {gameHarness}=require('./game-harness.cjs');
 async function main(){
  const {sandbox,run}=gameHarness();let requests=0,contexts=0,connections=0,resumes=0,closes=0,failResume=false,resolveCapture;
  const tracks=[];
- function stream(){const events={};const t={readyState:'live',stopCount:0,stop(){this.stopCount++;this.readyState='ended'},getSettings:()=>({latency:.012,echoCancellation:true,noiseSuppression:false,autoGainControl:false}),addEventListener:(name,fn)=>events[name]=fn};tracks.push({track:t,events});return {getAudioTracks:()=>[t],getTracks:()=>[t]}}
+ function stream(){const events={};const t={readyState:'live',stopCount:0,stop(){this.stopCount++;this.readyState='ended'},getSettings:()=>({latency:.012,echoCancellation:false,noiseSuppression:false,autoGainControl:false}),addEventListener:(name,fn)=>events[name]=fn};tracks.push({track:t,events});return {getAudioTracks:()=>[t],getTracks:()=>[t]}}
  const errors=[];sandbox.console={log(){},warn(...v){errors.push(v)}};
- sandbox.navigator.mediaDevices={getUserMedia(options){requests++;assert.equal(options.audio.echoCancellation,true);assert.equal(options.audio.autoGainControl,false);return new Promise(resolve=>resolveCapture=resolve)}};
+ sandbox.navigator.mediaDevices={getUserMedia(options){requests++;assert.equal(options.audio.echoCancellation,false,'echo cancelling stays off: it removes in-tune singing (2026-12-22)');assert.equal(options.audio.noiseSuppression,false);assert.equal(options.audio.autoGainControl,false);return new Promise(resolve=>resolveCapture=resolve)}};
  sandbox.window.AudioContext=class {
   constructor(options){contexts++;assert.equal(options.latencyHint,'interactive');this.state='suspended';this.sampleRate=48000;this.baseLatency=.003;this.outputLatency=.02}
   resume(){resumes++;if(failResume)return Promise.reject(Error('resume blocked'));this.state='running';return Promise.resolve()}

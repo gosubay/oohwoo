@@ -21,7 +21,7 @@ async function init(){const html=await(await fetch('../index.html')).text(),doc=
 }
 async function stop(){clearInterval(liveTimer);liveTimer=null;if(source)source.disconnect();source=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(ctx){await ctx.close();ctx=null}$('pitch').textContent='Stopped';$('live').textContent='Microphone released.';$('status').textContent='Microphone stopped. Enable it again when ready.'}
 $('start').onclick=async()=>{if(starting||stream)return;starting=true;try{
- stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false},video:false});ctx=new AudioContext({latencyHint:'interactive'});await ctx.resume();analyser=ctx.createAnalyser();analyser.fftSize=Math.min(32768,Math.max(4096,2**Math.ceil(Math.log2(ctx.sampleRate*.06))));buffer=new Float32Array(analyser.fftSize);source=ctx.createMediaStreamSource(stream);source.connect(analyser);
+ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:false});ctx=new AudioContext({latencyHint:'interactive'});await ctx.resume();analyser=ctx.createAnalyser();analyser.fftSize=Math.min(32768,Math.max(4096,2**Math.ceil(Math.log2(ctx.sampleRate*.06))));buffer=new Float32Array(analyser.fftSize);source=ctx.createMediaStreamSource(stream);source.connect(analyser);
  const settings=stream.getAudioTracks()[0].getSettings();
  liveTimer=setInterval(()=>{analyser.getFloatTimeDomainData(buffer);const start=performance.now(),reading=estimate(buffer,ctx.sampleRate),compute=performance.now()-start;
  $('pitch').textContent=reading.voiced?`${reading.frequency.toFixed(1)} Hz`:'No steady note';

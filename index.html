@@ -596,7 +596,7 @@
         <button id="btnViewClassic" class="btn secondary view-choice" data-view="classic" role="radio" style="padding:6px 14px;font-size:14px;">Classic flight</button>
         <div style="margin-top:4px;font-size:12px;color:#b7e4c7;">
           <label id="singBirdLabel"><input type="checkbox" id="singBird" checked> Show the bird</label>
-          <label style="margin-left:8px;"><input type="checkbox" id="singHover"> Hover in breaths</label><br>
+          <label style="margin-left:8px;"><input type="checkbox" id="singHover" checked> Hover in breaths</label><br>
           <label>Bird moves
             <select id="singMoves" aria-label="What the bird does on a big jump" style="padding:5px;margin-top:4px;border-radius:8px;background:#173d30;color:white;border:1px solid #52b788;">
               <option value="mix">Mix · loop, corkscrew on the biggest</option>
@@ -3100,14 +3100,14 @@ const SING_GRADE_SECONDS = 1.1;    // how long a note's grade stays up
 // What the bird does when a leap is landed (Galvin's sketch, 2026-12-26: green loops "like Sonic",
 // red "spinning like a top"). A show only: see SING FLIGHT below.
 const SING_MOVES = {mix:'Mix', loop:'Loops', spin:'Corkscrew', plain:'Plain'};
-let singView = 'lanes', singBird = true, singMoves = 'mix', singHover = false;
+let singView = 'lanes', singBird = true, singMoves = 'mix', singHover = true;
 try {
   const saved = localStorage.getItem('oohwoo_sing_view_v1');
   if (Object.hasOwn(SING_VIEWS, saved)) singView = saved;
   singBird = localStorage.getItem('oohwoo_sing_bird_v1') !== 'off';
   const moves = localStorage.getItem('oohwoo_sing_moves_v1');
   if (Object.hasOwn(SING_MOVES, moves)) singMoves = moves;
-  singHover = localStorage.getItem('oohwoo_sing_hover_v1') === 'on';
+  singHover = localStorage.getItem('oohwoo_sing_hover_v1') !== 'off';
 } catch (_) {}
 try {
   // For this visit: ?view=classic or lanes, ?moves=mix, loop, spin or plain, ?hover=1 or 0.
@@ -4270,7 +4270,7 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2026-12-26.2';
+const GAME_BUILD = '2026-12-26.3';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.

@@ -2,6 +2,18 @@
 
 Last updated: 2026-12-26 (SGT)
 
+## Galvin picked Mix with hover (2026-12-26, build 2026-12-26.3)
+
+- Galvin, after watching the four clips: "Ok I like mix we can implement, now it feels smooth and
+  satisfying." The clip he means is D, "Mix + hover". So **Bird moves is Mix and Hover in breaths is on,
+  both by default.** Hover replaces his 2026-12-07 glide decision on Sing lanes only; Classic flight
+  still glides down in silence. Both switches stay on the song screen.
+- Same branch, not live. Automatically checked: 35 of the 36 `tests/*.cjs`. Not checked with a real
+  voice or on a phone.
+- His open question, answered in chat: the bird shows only what the game heard. A note sung right but
+  not heard gives no move and "Miss · no voice", so whether it feels good rests on the hearing, which
+  nobody has yet confirmed with a real microphone (see 2026-12-22 below).
+
 ## Bird moves on a landed leap, and hovering in a breath (2026-12-26, build 2026-12-26.2)
 
 - Galvin, 2026-12-26: "it's an awkward jump to go from low to high in a short span of time", then a

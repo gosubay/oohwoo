@@ -124,7 +124,8 @@ there as visuals." Code: the `SING VIEW` block in `index.html`. Test: `node test
 - **Feedback uses the judge's own numbers**, never a second opinion: the bar fill is the hold the judge
   counted, the grade shown mid-note is `gradeNote` on the samples so far, and the reason comes from the
   final result (`singWhy`).
-- Silence: the bird still glides down (Galvin, 2026-12-07). A glide can never cost a note.
+- Silence: the bird hovers and lines up with the next note (see Sing flight), or glides down with
+  "Hover in breaths" off. Neither can ever cost a note.
 - Two screens, picked on the song screen and kept per browser (`oohwoo_sing_view_v1`): **Sing lanes**
   (default) and **Classic flight**, the screen before, unchanged. `?view=classic` or `?view=lanes` picks
   one for a visit. "Show the bird" is `oohwoo_sing_bird_v1`. Compare flights and Type are not affected.
@@ -145,8 +146,10 @@ Code: the `SING FLIGHT` block in `index.html`. Test: section 8 and 9 of `tests/s
 - Sizes (`SING_LEAP_*`, in lanes): from 0.28 a surge, from 0.5 a loop or corkscrew, from 0.86 the
   corkscrew in Mix. Real leaps often land on notes a fifth of a second long, so a move has its own
   length and runs on over the next notes.
-- **Bird moves** (`oohwoo_sing_moves_v1`, `?moves=`): mix, loop, spin, plain. **Hover in breaths**
-  (`oohwoo_sing_hover_v1`, `?hover=1`), off by default because it reverses the 2026-12-07 glide decision.
+- **Bird moves** (`oohwoo_sing_moves_v1`, `?moves=`): mix (default, Galvin's pick 2026-12-26), loop,
+  spin, plain. **Hover in breaths** (`oohwoo_sing_hover_v1`, `?hover=0` turns it off): on by default
+  (Galvin picked the clip with it, 2026-12-26). It replaces the 2026-12-07 glide on Sing lanes only;
+  Classic flight still glides down in silence.
 - Looks only, like everything about the bird on this screen: never a grade, a point or a prompt.
 
 ## Bird "feel" physics (`followPitch` and `gameLoop` in `index.html`)

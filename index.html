@@ -596,6 +596,15 @@
         <button id="btnViewClassic" class="btn secondary view-choice" data-view="classic" role="radio" style="padding:6px 14px;font-size:14px;">Classic flight</button>
         <div style="margin-top:4px;font-size:12px;color:#b7e4c7;">
           <label id="singBirdLabel"><input type="checkbox" id="singBird" checked> Show the bird</label>
+          <label style="margin-left:8px;"><input type="checkbox" id="singHover"> Hover in breaths</label><br>
+          <label>Bird moves
+            <select id="singMoves" aria-label="What the bird does on a big jump" style="padding:5px;margin-top:4px;border-radius:8px;background:#173d30;color:white;border:1px solid #52b788;">
+              <option value="mix">Mix · loop, corkscrew on the biggest</option>
+              <option value="loop">Loops</option>
+              <option value="spin">Corkscrew</option>
+              <option value="plain">Plain</option>
+            </select>
+          </label>
           <div id="singViewInfo" aria-live="polite"></div>
         </div>
       </div>
@@ -3088,20 +3097,29 @@ const SING_TOP = 178, SING_BOT = 690; // the lanes' own band, clear of the HUD r
 const SING_LEAVE_CENTS = 15; // once a voice counts it stays "in" until this far past the limit: no flicker at the edge
 const SING_TRACE_SECONDS = 1;      // what fits between the left edge and "now"
 const SING_GRADE_SECONDS = 1.1;    // how long a note's grade stays up
-let singView = 'lanes', singBird = true;
+// What the bird does when a leap is landed (Galvin's sketch, 2026-12-26: green loops "like Sonic",
+// red "spinning like a top"). A show only: see SING FLIGHT below.
+const SING_MOVES = {mix:'Mix', loop:'Loops', spin:'Corkscrew', plain:'Plain'};
+let singView = 'lanes', singBird = true, singMoves = 'mix', singHover = false;
 try {
   const saved = localStorage.getItem('oohwoo_sing_view_v1');
   if (Object.hasOwn(SING_VIEWS, saved)) singView = saved;
   singBird = localStorage.getItem('oohwoo_sing_bird_v1') !== 'off';
+  const moves = localStorage.getItem('oohwoo_sing_moves_v1');
+  if (Object.hasOwn(SING_MOVES, moves)) singMoves = moves;
+  singHover = localStorage.getItem('oohwoo_sing_hover_v1') === 'on';
 } catch (_) {}
 try {
-  const asked = new URLSearchParams(location.search).get('view'); // ?view=classic or ?view=lanes, for this visit
-  if (Object.hasOwn(SING_VIEWS, asked)) singView = asked;
+  // For this visit: ?view=classic or lanes, ?moves=mix, loop, spin or plain, ?hover=1 or 0.
+  const asked = new URLSearchParams(location.search);
+  if (Object.hasOwn(SING_VIEWS, asked.get('view'))) singView = asked.get('view');
+  if (Object.hasOwn(SING_MOVES, asked.get('moves'))) singMoves = asked.get('moves');
+  if (asked.get('hover') !== null) singHover = asked.get('hover') !== '0';
 } catch (_) {}
 let singLive = null, singTrace = [];
 function singViewOn() { return singView === 'lanes' && !comparison && !typingRun; }
 function resetSingLive() {
-  singTrace = [];
+  singTrace = []; resetSingFlight();
   // limit: the widest pitch error that still earns a grade under the chosen judge.
   singLive = singViewOn() ? {entry:null, cents:null, inTune:false, ratio:null, bird:null, heardMs:-Infinity,
     limit:noteGrades(scoringMode === 'relaxed')[2].cents, slips:{}} : null;
@@ -3272,13 +3290,9 @@ function drawSingView() {
   ctx.font = font(13); ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(226,255,243,.85)';
   for (const [name, y] of lanes) ctx.fillText(name, 20, y);
 
-  // The bird: visuals only. It is drawn from birdY, which the game loop steers from live.bird.
-  if (singBird) {
-    ctx.save();
-    ctx.translate(SING_BIRD_X, singY(yToRatio(birdY))); ctx.scale(.62, .62);
-    drawBird(0, 0, birdAngle);
-    ctx.restore();
-  }
+  // The bird: visuals only. The game loop steers birdY from live.bird; SING FLIGHT adds the show.
+  updateSingFlight();
+  if (singBird) drawSingFlight();
 
   // The words of the line being sung, under the lanes.
   let focus = now ? noteJudgements.indexOf(now) : noteJudgements.findIndex(entry => entry.end > gameTime);
@@ -3316,6 +3330,118 @@ function drawSingView() {
   ctx.restore();
 }
 
+// ------------------------------------------------------------
+// SING FLIGHT: how the bird gets from one note to the next. Looks only.
+// A landed leap (the judge has moved on to a note a good way from the last one, and the voice counts
+// on it) plays a move on top of the plain flight: a short surge forward, a loop, or a corkscrew.
+// A voice that is off the note gets no move, and one that goes off mid-move ends it at once.
+// ------------------------------------------------------------
+const SING_LEAP_SURGE = .28, SING_LEAP_BIG = .5, SING_LEAP_HUGE = .86; // in lanes: a third, a fifth, about an octave
+const SING_LOOP_RADIUS = 27, SING_SPIN_RADIUS = 16, SING_SPIN_TURNS = 2, SING_SURGE_REACH = 20;
+const SING_LOOP_WAIT = .22;       // share of a loop spent travelling first, so the circle is drawn at the note, not smeared along the climb
+const SING_TRAIL_SECONDS = .32, SING_SETTLE_SECONDS = .12;
+const SING_HOVER_SINK = 16;        // px a second the hovering bird sinks in a breath
+const SING_LINEUP_SECONDS = .5;    // how long before a note the hovering bird starts lining up with it
+const SING_LINEUP_RATE = 7;        // how fast it closes the distance (1/s)
+let singFlight = null;
+function resetSingFlight() {
+  singFlight = {x:SING_BIRD_X, y:null, turn:0, flip:1, landed:null, move:null, settle:null, trail:[], rings:[],
+    counts:{surge:0, loop:0, spin:0}};
+}
+// Which move a leap earns. Real leaps often land on notes of a fifth of a second, so a move has its
+// own length and may run on over the notes that follow, for as long as the voice stays on them.
+function singMoveFor(leap) {
+  if (singMoves === 'plain' || leap < SING_LEAP_SURGE) return null;
+  if (leap < SING_LEAP_BIG) return {kind:'surge', seconds:.26};
+  const kind = singMoves === 'mix' ? (leap >= SING_LEAP_HUGE ? 'spin' : 'loop') : singMoves;
+  return {kind, seconds:kind === 'spin' ? .46 : .5};
+}
+function updateSingFlight() {
+  const flight = singFlight, live = singLive, t = gameTime;
+  // The plain flight is always underneath: the game loop's bird, on its way to the note.
+  const plainY = singY(yToRatio(birdY));
+  let move = flight.move;
+  if (move && (t - move.t >= move.seconds || t < move.t)) {
+    if (t >= move.t) flight.rings.push({t});
+    flight.move = move = null;
+  }
+  if (move && live.cents !== null && !live.inTune) {
+    // The voice has left the note: no show for that. Fold the move away over a few frames.
+    flight.settle = {t, dx:flight.x - SING_BIRD_X, dy:flight.y - plainY, turn:Math.sin(flight.turn), flip:flight.flip};
+    flight.move = move = null;
+  }
+  if (live.entry && live.inTune && live.entry !== flight.landed) {
+    flight.landed = live.entry;
+    const previous = noteJudgements[noteJudgements.indexOf(live.entry) - 1];
+    const leap = previous ? live.entry.note.ratio - previous.note.ratio : 0;
+    const earned = move ? null : singMoveFor(Math.abs(leap)); // one move at a time: a run of leaps does not stutter
+    if (earned) {
+      flight.move = move = {...earned, t, up:leap > 0};
+      flight.settle = null; flight.counts[move.kind]++;
+    }
+  }
+  let dx = 0, dy = 0, turn = birdAngle, flip = 1;
+  if (move) {
+    const u = (t - move.t) / move.seconds, ease = u * u * (3 - 2 * u), way = move.up ? -1 : 1;
+    if (move.kind === 'surge') { dx = SING_SURGE_REACH * Math.sin(Math.PI * u); turn += way * .3 * Math.sin(Math.PI * u); }
+    else if (move.kind === 'loop') {
+      // Once round a circle, nose first: forward, over the top (or under, going down), and back.
+      const k = Math.max(0, (u - SING_LOOP_WAIT) / (1 - SING_LOOP_WAIT)), angle = 2 * Math.PI * k * k * (3 - 2 * k);
+      dx = SING_LOOP_RADIUS * Math.sin(angle); dy = way * SING_LOOP_RADIUS * (1 - Math.cos(angle)); turn = way * angle;
+    } else {
+      // Round its own upright axis, like a top: seen side on, the bird narrows, shows its far side and comes back.
+      const angle = 2 * Math.PI * SING_SPIN_TURNS * u;
+      dx = SING_SPIN_RADIUS * Math.sin(angle); flip = Math.cos(angle);
+      turn = way * .5 * Math.sin(Math.PI * u);
+    }
+  } else if (flight.settle && t >= flight.settle.t && t - flight.settle.t < SING_SETTLE_SECONDS) {
+    const k = (t - flight.settle.t) / SING_SETTLE_SECONDS, left = 1 - k * k * (3 - 2 * k);
+    dx = flight.settle.dx * left; dy = flight.settle.dy * left;
+    turn += flight.settle.turn * left; flip = 1 - (1 - flight.settle.flip) * left;
+  } else flight.settle = null;
+  Object.assign(flight, {x:SING_BIRD_X + dx, y:plainY + dy, turn, flip, depth:flip, kind:move?.kind ?? null});
+  flight.trail.push({t, x:flight.x, y:flight.y, kind:flight.kind, depth:flight.depth});
+  while (flight.trail.length > 1 && (t - flight.trail[0].t > SING_TRAIL_SECONDS || flight.trail[0].t > t)) flight.trail.shift();
+  flight.rings = flight.rings.filter(ring => t - ring.t < .3 && t >= ring.t);
+}
+function drawSingFlight() {
+  const flight = singFlight, t = gameTime;
+  ctx.save();
+  ctx.lineCap = 'round';
+  // A ribbon behind the bird: gold through a move, faint when it is simply moving fast.
+  for (let i = 1; i < flight.trail.length; i++) {
+    const a = flight.trail[i - 1], b = flight.trail[i], fresh = 1 - (t - b.t) / SING_TRAIL_SECONDS;
+    const fast = Math.hypot(b.x - a.x, b.y - a.y) > 3;
+    if (!b.kind && !fast) continue;
+    const behind = b.kind === 'spin' && b.depth < 0; // the far side of a corkscrew turn
+    ctx.globalAlpha = Math.max(0, fresh) * (b.kind ? (behind ? .3 : .85) : .28);
+    ctx.strokeStyle = b.kind ? '#ffe66d' : '#ffffff'; ctx.lineWidth = (b.kind ? (behind ? 3 : 7) : 4) * Math.max(.2, fresh);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  }
+  // Landed: a ring opens on the note's line.
+  for (const ring of flight.rings) {
+    const k = (t - ring.t) / .3;
+    ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(flight.x, flight.y, 10 + 26 * k, 0, 2 * Math.PI); ctx.stroke(); // round the bird, wherever it has got to
+  }
+  ctx.globalAlpha = 1;
+  ctx.translate(flight.x, flight.y);
+  // Edge on, a flat painting vanishes: keep a sliver so the bird never blinks out mid-spin.
+  ctx.scale(.62 * (Math.abs(flight.flip) < .14 ? (flight.flip < 0 ? -.14 : .14) : flight.flip), .62);
+  drawBird(0, 0, flight.turn);
+  ctx.restore();
+}
+// In a breath, with "Hover in breaths" on: the bird sinks slowly instead of gliding to the floor,
+// and lines up with the next note just before it. Nobody is singing, so this says nothing about the voice.
+function hoverSingBird(dt) {
+  const next = noteJudgements.find(entry => !entry.resolved && entry.end > gameTime);
+  const lead = next ? next.note.t - gameTime : Infinity;
+  const want = lead < SING_LINEUP_SECONDS
+    ? (ratioToY(Math.max(laneWindow()[0], Math.min(laneWindow()[1], next.note.ratio))) - birdY) * SING_LINEUP_RATE
+    : SING_HOVER_SINK;
+  birdVY += (Math.max(-900, Math.min(900, want)) - birdVY) * (1 - Math.exp(-dt / .1));
+}
+
 function setSingView(view) {
   if (!Object.hasOwn(SING_VIEWS, view) || state === 'playing' || isStartingSong) return;
   singView = view;
@@ -3325,8 +3451,10 @@ function setSingView(view) {
 function updateSingViewUI() {
   for (const view of Object.keys(SING_VIEWS))
     document.getElementById(view === 'lanes' ? 'btnViewLanes' : 'btnViewClassic').setAttribute?.('aria-checked', String(view === singView));
-  const box = document.getElementById('singBird');
+  const box = document.getElementById('singBird'), hover = document.getElementById('singHover'), moves = document.getElementById('singMoves');
   box.checked = singBird; box.disabled = singView !== 'lanes';
+  hover.checked = singHover; moves.value = singMoves;
+  hover.disabled = moves.disabled = singView !== 'lanes' || !singBird;
   document.getElementById('singViewInfo').textContent = singView === 'lanes'
     ? 'Your singing is judged by itself: bars fill while it counts.' + (singBird ? ' The bird follows.' : ' No bird.')
     : 'The earlier screen: the bird flies from your voice.';
@@ -3337,6 +3465,15 @@ document.getElementById('singBird').addEventListener('change', event => {
   singBird = Boolean(event.target.checked);
   try { localStorage.setItem('oohwoo_sing_bird_v1', singBird ? 'on' : 'off'); } catch (_) {}
   updateSingViewUI();
+});
+document.getElementById('singHover').addEventListener('change', event => {
+  singHover = Boolean(event.target.checked);
+  try { localStorage.setItem('oohwoo_sing_hover_v1', singHover ? 'on' : 'off'); } catch (_) {}
+});
+document.getElementById('singMoves').addEventListener('change', event => {
+  if (!Object.hasOwn(SING_MOVES, event.target.value)) return;
+  singMoves = event.target.value;
+  try { localStorage.setItem('oohwoo_sing_moves_v1', singMoves); } catch (_) {}
 });
 updateSingViewUI();
 
@@ -4133,7 +4270,7 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2026-12-26.1';
+const GAME_BUILD = '2026-12-26.2';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.
@@ -4149,7 +4286,7 @@ function startFlightLog() {
   flightLogStartMs = performance.now();
   flightLog = { build: GAME_BUILD, startedAt: new Date().toISOString(), song: currentSong, part: play.label,
     keyShift: songShift(currentSong), tonicMidi: play.tonicMidi, laneWindow: laneWindow(), scoring: scoringMode,
-    view: singViewOn() ? 'lanes' : 'classic', singBird,
+    view: singViewOn() ? 'lanes' : 'classic', singBird, singMoves, singHover,
     micEnabled, micReady, mic: micTiming, userAgent: navigator.userAgent,
     screen: [window.innerWidth, window.innerHeight, window.devicePixelRatio || 1],
     columns: FLIGHT_LOG_COLUMNS, readerCodes: FLIGHT_READER_CODES, inputCodes: FLIGHT_INPUT_CODES,
@@ -5532,15 +5669,18 @@ function gameLoop(ts) {
       // fades out, gravity fades in, air drag levels the fall off at GLIDE_MAX_SPEED, and
       // the bird slows as it nears the floor instead of stopping dead on it.
       glideSeconds += dt;
-      if (birdVY < 0) birdVY *= Math.exp(-dt / GLIDE_CLIMB_FADE_SECONDS);
-      const fade = Math.min(1, glideSeconds / GLIDE_EASE_SECONDS), ease = fade * fade * (3 - 2 * fade);
-      const drag = 1 - Math.min(1, Math.max(0, birdVY) / GLIDE_MAX_SPEED) ** 2;
-      birdVY += GRAVITY * ease * drag * dt;
-      const room = PLAY_BOT - BIRD_R - birdY;
-      // The spring can hand off a dive much faster than terminal glide speed.
-      // Brake over several frames so releasing a note cannot stop that dive in one frame.
-      const terminal = Math.min(GLIDE_MAX_SPEED, Math.max(12, room * GLIDE_LANDING_RATE));
-      if (birdVY > terminal) birdVY = Math.max(terminal, birdVY - BIRD_MAX_ACCEL * dt);
+      if (lanes && singHover) hoverSingBird(dt);
+      else {
+        if (birdVY < 0) birdVY *= Math.exp(-dt / GLIDE_CLIMB_FADE_SECONDS);
+        const fade = Math.min(1, glideSeconds / GLIDE_EASE_SECONDS), ease = fade * fade * (3 - 2 * fade);
+        const drag = 1 - Math.min(1, Math.max(0, birdVY) / GLIDE_MAX_SPEED) ** 2;
+        birdVY += GRAVITY * ease * drag * dt;
+        const room = PLAY_BOT - BIRD_R - birdY;
+        // The spring can hand off a dive much faster than terminal glide speed.
+        // Brake over several frames so releasing a note cannot stop that dive in one frame.
+        const terminal = Math.min(GLIDE_MAX_SPEED, Math.max(12, room * GLIDE_LANDING_RATE));
+        if (birdVY > terminal) birdVY = Math.max(terminal, birdVY - BIRD_MAX_ACCEL * dt);
+      }
       if (micReady) {
         setMicIndicator('ready');
         micStatus.textContent = '🎤 Mic ready — sing!';

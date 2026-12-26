@@ -132,6 +132,23 @@ there as visuals." Code: the `SING VIEW` block in `index.html`. Test: `node test
   its own fake page must answer `oohwoo_sing_view_v1`, or it tests Sing lanes without meaning to.
 - Not touched: the microphone, the pitch reader, the overtone guard, the limits and the points.
 
+## Sing flight: the bird's moves are a show (added 2026-12-26, Galvin's sketch)
+
+Code: the `SING FLIGHT` block in `index.html`. Test: section 8 and 9 of `tests/sing-view.cjs`.
+
+- The plain flight (the game loop's bird heading for `singLive.bird`) is always underneath. A move only
+  adds to it: a sideways and up-and-down offset, a turn, a flip. Every move ends where it began, so it
+  hands back to the plain flight without a jump.
+- A move is earned by a **landed leap**: the judge has moved to a note at least a third away from the
+  one before it in the chart, and the voice counts on it. A voice that is off the note earns none, and
+  one that goes off mid-move ends it over a few frames. One move at a time.
+- Sizes (`SING_LEAP_*`, in lanes): from 0.28 a surge, from 0.5 a loop or corkscrew, from 0.86 the
+  corkscrew in Mix. Real leaps often land on notes a fifth of a second long, so a move has its own
+  length and runs on over the next notes.
+- **Bird moves** (`oohwoo_sing_moves_v1`, `?moves=`): mix, loop, spin, plain. **Hover in breaths**
+  (`oohwoo_sing_hover_v1`, `?hover=1`), off by default because it reverses the 2026-12-07 glide decision.
+- Looks only, like everything about the bird on this screen: never a grade, a point or a prompt.
+
 ## Bird "feel" physics (`followPitch` and `gameLoop` in `index.html`)
 
 Re-tuned 2026-12-07 after Galvin's playtest ("not smooth, wonky when it rises or descends, no smooth

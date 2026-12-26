@@ -7,7 +7,7 @@ const {gameHarness} = require('./game-harness.cjs');
 
 // One whole verse of Twinkle by a singer described as (note index, seconds into the song) => MIDI or null,
 // where 0 is "exactly the note". Returns every note's grade and what the bird did.
-function play({view = 'lanes', singer, bird = 'normal', scoring = 'strict', showBird = true}) {
+function play({view = 'lanes', singer, bird = 'normal', scoring = 'strict', showBird = true, moves = 'mix', hover = false}) {
   const {run, element} = gameHarness({view});
   run(`
     let wall = 0, inputMidi = null;
@@ -26,11 +26,11 @@ function play({view = 'lanes', singer, bird = 'normal', scoring = 'strict', show
       currentSong = 'twinkle'; songPreferences.twinkle = 0;
       micReady = micEnabled = true; keyRatio = -1;
       scoringSelect.value = ${JSON.stringify(scoring)};
-      singBird = ${showBird};
+      singBird = ${showBird}; singMoves = ${JSON.stringify(moves)}; singHover = ${hover};
       wall = Math.round(songPlay('twinkle').level.start * 1000);
       startGame('twinkle');
       voiceTimer = 1; // the test drives sampleVoice, as a live input stream would
-      const end = (noteJudgements.at(-1).end + .4) * 1000, seen = [], texts = new Set();
+      const end = (noteJudgements.at(-1).end + .4) * 1000, seen = [], texts = new Set(), lineups = [], drops = [];
       let frame = wall;
       for (wall += 12; wall <= end; wall += 12) {
         const t = wall / 1000;
@@ -44,6 +44,11 @@ function play({view = 'lanes', singer, bird = 'normal', scoring = 'strict', show
           frame = wall;
           if (state === 'playing') gameLoop(wall);
           if (${JSON.stringify(bird)} === 'broken') { birdY = PLAY_BOT; birdVY = 0; }
+          // Just before a note that follows a breath: how far is the bird from that note's line?
+          const next = noteJudgements.find(entry => entry.note.t > t), before = next && noteJudgements[noteJudgements.indexOf(next) - 1];
+          if (i < 0 && next && before && next.note.t - before.end > .5 && next.note.t - t < .03) {
+            lineups.push(Math.abs(birdY - ratioToY(next.note.ratio))); drops.push(birdY);
+          }
           if (i >= 0 && singLive) {
             const entry = noteJudgements[i], into = (t - entry.note.t) / (entry.end - entry.note.t);
             // Late in the note: after a breath the bird needs about a third of a second to climb back from its glide.
@@ -57,6 +62,7 @@ function play({view = 'lanes', singer, bird = 'normal', scoring = 'strict', show
       return JSON.stringify({grades: noteJudgements.map(entry => entry.result.name), score, bestCombo, counts: judgementCounts,
         why: noteJudgements.map(entry => entry.sing?.why ?? null), held: noteJudgements.map(entry => entry.sing?.held ?? 0),
         lengths: noteJudgements.map(entry => entry.end - entry.note.t), scoringMode, seen, coinsDrawn, birdsDrawn,
+        moved: singFlight?.counts ?? null, lineups, floor: PLAY_BOT - BIRD_R, drops,
         texts: [...texts], limit: singLive?.limit ?? null,
         coverage: noteJudgements.map(entry => entry.samples.reduce((sum, s) => sum + (s.error !== null && s.error <= (singLive?.limit ?? 90) + 1e-7
           ? Math.max(0, Math.min(s.b, entry.end) - Math.max(s.a, entry.note.t)) : 0), 0))});
@@ -152,5 +158,28 @@ assert.equal(play({singer: patchy, scoring: 'coins', view: 'classic'}).scoringMo
 const relaxed = play({singer: patchy, scoring: 'relaxed'});
 assert.equal(relaxed.limit, 120); assert.equal(withBird.limit, 90);
 assert.deepEqual(play({singer: patchy, scoring: 'relaxed', bird: 'broken'}).grades, relaxed.grades);
+
+// 8. The bird's moves (surge, loop, corkscrew) and hovering in a breath are a show. They change no grade,
+//    a leap that is not landed earns none, and Plain plays none.
+const count = moved => moved.surge + moved.loop + moved.spin;
+for (const moves of ['mix', 'loop', 'spin', 'plain']) for (const hover of [false, true]) {
+  const run = play({singer: patchy, moves, hover});
+  assert.deepEqual(run.grades, withBird.grades, `${moves}${hover ? ' + hover' : ''}: same grade for every note`);
+  assert.equal(run.score, withBird.score, `${moves}${hover ? ' + hover' : ''}: same score`);
+}
+const loops = play({singer: `(i, into) => into < .03 ? null : 0`, moves: 'loop'});
+const spins = play({singer: `(i, into) => into < .03 ? null : 0`, moves: 'spin'});
+assert.ok(loops.moved.loop >= 3 && loops.moved.spin === 0, 'Loops: the three leaps of a fifth in Twinkle each get a loop ' + JSON.stringify(loops.moved));
+assert.ok(spins.moved.spin >= 3 && spins.moved.loop === 0, 'Corkscrew: the same leaps get a corkscrew ' + JSON.stringify(spins.moved));
+assert.equal(count(play({singer: `(i, into) => into < .03 ? null : 0`, moves: 'plain'}).moved), 0, 'Plain: no moves');
+assert.equal(count(play({singer: `(i, into) => into < .03 ? null : -2`}).moved), 0, 'a voice that is off the note earns no move');
+assert.deepEqual(loops.grades, play({singer: `(i, into) => into < .03 ? null : 0`, moves: 'plain'}).grades);
+
+// 9. Hover in breaths: the bird is lined up with the next note when the breath ends, instead of on the floor.
+const falls = play({singer: `(i, into) => into < .03 ? null : 0`}), hovers = play({singer: `(i, into) => into < .03 ? null : 0`, hover: true});
+assert.ok(hovers.lineups.length >= 4, 'Twinkle has a breath between its lines');
+assert.ok(hovers.lineups.every(px => px < 25), 'hovering: lined up before each line ' + hovers.lineups.map(px => px.toFixed(0)));
+assert.ok(falls.lineups.some(px => px > 120), 'not hovering: the bird has glided well away ' + falls.lineups.map(px => px.toFixed(0)));
+assert.deepEqual(hovers.grades, falls.grades);
 
 console.log(`sing-view ok · patchy singer: ${JSON.stringify(withBird.counts)} · same with no bird, a stuck bird and the classic screen`);

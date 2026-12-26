@@ -2,6 +2,28 @@
 
 Last updated: 2026-12-26 (SGT)
 
+## Bird moves on a landed leap, and hovering in a breath (2026-12-26, build 2026-12-26.2)
+
+- Galvin, 2026-12-26: "it's an awkward jump to go from low to high in a short span of time", then a
+  sketch of two ideas: green, "doing loops like Sonic", and red, "spinning like a top". "Which is better
+  or mix both effects?" Not decided: both are built with a switch so he can compare.
+- Same branch, `claude/practical-edison-wsxc7y`, not live. Sing lanes only. Rules in CLAUDE.md, "Sing
+  flight".
+- Song screen, **Bird moves**: Mix (default), Loops, Corkscrew, Plain. A third to a fourth is a short
+  surge forward; a fifth or more is a loop (Loops, Mix) or a corkscrew (Corkscrew); in Mix only about
+  an octave gets the corkscrew. A move plays only when the leap is landed in tune, and folds away at
+  once if the voice leaves the note.
+- Song screen, **Hover in breaths**, off by default: in a breath the bird sinks slowly instead of
+  gliding to the floor, and lines up with the next note in the last half second. **This reverses
+  Galvin's 2026-12-07 decision (the bird keeps gliding down in silence), so it stays off until he says.**
+  It removes most of the long climbs, which were the awkward jumps.
+- Automatically checked: 35 of the 36 `tests/*.cjs` (`tests/chart.cjs` needs `songs/`); every setting
+  of Bird moves, with and without hover, gives the same grades as before. Recorded in a real Chromium
+  with a made-up singer on Row Your Boat (Quick play) and looked at frame by frame: the loop reads
+  clearly; the corkscrew is a flat painting turning edge on, so it reads less clearly.
+- **Not checked with a real voice or on a phone, and how it feels is Galvin's call.**
+- If he keeps the corkscrew, it wants a front view and a back view of the koel to look like a real turn.
+
 ## Sing lanes: the judge has its own feedback, the bird only follows (2026-12-26, build 2026-12-26.1)
 
 - Galvin, 2026-12-26: "Should we make the singing work first then fit the bird in later?", then "Can the

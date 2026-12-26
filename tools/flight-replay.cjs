@@ -8,7 +8,7 @@ const fs = require('node:fs'), path = require('node:path');
 const { gameHarness } = require('../tests/game-harness.cjs');
 
 function replayFlightLog(log) {
-  const { run, sandbox } = gameHarness({ mode: /quick/i.test(log.part) ? 'quick' : 'full' });
+  const { run, sandbox } = gameHarness({ mode: /quick/i.test(log.part) ? 'quick' : 'full', view: log.view === 'lanes' ? 'lanes' : 'classic' });
   const C = Object.fromEntries(log.columns.map((name, i) => [name, i]));
   const base = 100000;
   let now = base, frame = null;

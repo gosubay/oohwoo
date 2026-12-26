@@ -117,6 +117,11 @@
   #btnPlaySong:disabled { opacity:0.55; cursor:default; }
   .btn.secondary.mode-choice[aria-checked="true"] { background: #ffe66d; color: #1b4332; box-shadow: 0 0 0 3px #fff8; }
   .btn.secondary.mode-choice[aria-checked="false"] { opacity: .65; }
+  .btn.secondary.view-choice[aria-checked="true"] { background: #ffe66d; color: #1b4332; box-shadow: 0 0 0 3px #fff8; }
+  .btn.secondary.view-choice[aria-checked="false"] { opacity: .65; }
+  /* Sing lanes: the lanes themselves show the pitch, and the note name moves up out of their way. */
+  .singing-lanes #pitchMeter { display: none; }
+  .singing-lanes #noteHint { top: 104px; }
   .carousel-arrow {
     background: rgba(82,183,136,0.18);
     border: 2px solid rgba(82,183,136,0.5);
@@ -585,6 +590,14 @@
         <button id="btnTypeMode" class="btn secondary" aria-pressed="false" style="padding:6px 18px;font-size:16px;">Type</button>
         <div id="typingSpeedRow" hidden><label for="typingSpeed">Music speed </label><select id="typingSpeed"><option value="0.75">Slow · 0.75×</option><option value="1" selected>Medium · 1×</option><option value="1.25">Fast · 1.25×</option></select></div>
         <div id="typingAvailability" style="font-size:12px;color:#b7e4c7;" aria-live="polite"></div>
+      </div>
+      <div id="singViewRow" role="radiogroup" aria-label="Game screen" style="margin:0 0 8px;text-align:center;pointer-events:all;">
+        <button id="btnViewLanes" class="btn secondary view-choice" data-view="lanes" role="radio" style="padding:6px 14px;font-size:14px;">Sing lanes · new</button>
+        <button id="btnViewClassic" class="btn secondary view-choice" data-view="classic" role="radio" style="padding:6px 14px;font-size:14px;">Classic flight</button>
+        <div style="margin-top:4px;font-size:12px;color:#b7e4c7;">
+          <label id="singBirdLabel"><input type="checkbox" id="singBird" checked> Show the bird</label>
+          <div id="singViewInfo" aria-live="polite"></div>
+        </div>
       </div>
       <div id="playModeRow" role="radiogroup" aria-label="How much of the song to play" style="margin:0 0 10px;text-align:center;pointer-events:all;">
         <button id="btnModeFull" class="btn secondary mode-choice" data-mode="full" role="radio" style="padding:6px 14px;font-size:14px;">Full song</button>
@@ -1629,6 +1642,7 @@ function setControlMode(mode) {
   document.getElementById('scoringMode').parentElement && (document.getElementById('scoringMode').parentElement.hidden = mode === 'type');
   document.getElementById('guideEnabled').parentElement && (document.getElementById('guideEnabled').parentElement.parentElement.hidden = mode === 'type');
   document.getElementById('typingSpeedRow').hidden = mode !== 'type';
+  document.getElementById('singViewRow').hidden = mode === 'type';
   renderCarousel();
 }
 function createTypingRun(speed = typingSpeed) {
@@ -2578,6 +2592,14 @@ function updatePitchFeedback(freq, keyActive = false, touchActive = false) {
   else {
     // Use detected pitch/register, never the smoothed bird height or a grace-period sample.
     const cents = (trackedMidi - targetMidi) * 100;
+    if (singLive && singViewOn()) {
+      // The same limits the judge uses: spot on, close enough to count, or not counting.
+      const spot = Math.abs(cents) <= noteGrades(scoringMode === 'relaxed')[0].cents, counts = singLive.inTune;
+      feedback.textContent = spot ? 'On pitch — hold!' : counts ? (cents < 0 ? 'Close — a little higher ↑' : 'Close — a little lower ↓') :
+        cents < 0 ? 'Sing higher ↑' : 'Sing lower ↓';
+      feedback.style.color = spot ? '#90EE90' : counts ? '#c9f7a8' : '#FFD700';
+      return;
+    }
     const matched = Math.abs(cents) <= ASSIST_CENTS;
     feedback.textContent = matched ? 'On pitch — hold!' : cents < 0 ? 'Sing higher ↑' : 'Sing lower ↓';
     feedback.style.color = matched ? '#90EE90' : '#FFD700';
@@ -3047,9 +3069,287 @@ const NOTE_GRADES = [
 let noteJudgements = [], judgementCounts = {}, bestCombo = 0;
 let judgementFeedback = [], judgementLastTime = null, fallbackJudgementUsed = false;
 
+// ============================================================
+// SING VIEW (added 2026-12-26; Galvin: "Can the singing on the right pitch and time have its own
+// feedback? Then the bird will just fly there as visuals").
+// Two layers, one way only:
+//   1. The judge (updateNoteJudgements / gradeNote, not changed here) hears the voice and the chart.
+//      This block shows what it thinks while a note is still sounding: the bar fills as the hold
+//      counts, a line traces the voice, and each note ends with its grade and the reason.
+//   2. The bird is handed the judge's answer and flies there. Nothing of the bird goes back: not into
+//      the score, not into which readings count, not into the prompts.
+// "Classic flight" on the song screen keeps the earlier screen, where the bird flies from the voice.
+// ============================================================
+const SING_VIEWS = {lanes:'Sing lanes', classic:'Classic flight'};
+const SING_NOW_X = 118;      // where "now" is on the lanes screen
+const SING_BIRD_X = 76;      // the bird flies just behind it, so it never covers the voice dot
+const SING_SPEED = 160;      // px per second of song
+const SING_TOP = 178, SING_BOT = 690; // the lanes' own band, clear of the HUD rows above and below
+const SING_LEAVE_CENTS = 15; // once a voice counts it stays "in" until this far past the limit: no flicker at the edge
+const SING_TRACE_SECONDS = 1;      // what fits between the left edge and "now"
+const SING_GRADE_SECONDS = 1.1;    // how long a note's grade stays up
+let singView = 'lanes', singBird = true;
+try {
+  const saved = localStorage.getItem('oohwoo_sing_view_v1');
+  if (Object.hasOwn(SING_VIEWS, saved)) singView = saved;
+  singBird = localStorage.getItem('oohwoo_sing_bird_v1') !== 'off';
+} catch (_) {}
+try {
+  const asked = new URLSearchParams(location.search).get('view'); // ?view=classic or ?view=lanes, for this visit
+  if (Object.hasOwn(SING_VIEWS, asked)) singView = asked;
+} catch (_) {}
+let singLive = null, singTrace = [];
+function singViewOn() { return singView === 'lanes' && !comparison && !typingRun; }
+function resetSingLive() {
+  singTrace = [];
+  // limit: the widest pitch error that still earns a grade under the chosen judge.
+  singLive = singViewOn() ? {entry:null, cents:null, inTune:false, ratio:null, bird:null, heardMs:-Infinity,
+    limit:noteGrades(scoringMode === 'relaxed')[2].cents, slips:{}} : null;
+}
+function singTargetMidi(entry) {
+  return (Number.isFinite(entry.note.midi) ? entry.note.midi :
+    songTonicMidi(currentSong) + melodySemitones(entry.note.ratio)) + songShift(currentSong);
+}
+// Every interval the judge is given for a note is counted here too, from the very same numbers.
+function singHeard(entry, a, b, error, cents) {
+  const from = Math.max(a, entry.note.t), to = Math.min(b, entry.end);
+  if (!(to > from) || error === null || !Number.isFinite(error)) return;
+  const sing = entry.sing ??= {held:0, voiced:0, sum:0};
+  sing.voiced += to - from; sing.sum += cents * (to - from);
+  if (error <= singLive.limit + 1e-7) sing.held += to - from;
+}
+// Where the judge stands right now: which note, how far off the voice is, and whether it counts.
+function updateSingLive(time, midi, observed) {
+  const live = singLive, voiced = observed && Number.isFinite(midi);
+  let active = null, best = Infinity;
+  for (const entry of noteJudgements) {
+    // Sounding now, or about to: a singer who comes in a breath early is already heading for that note.
+    if (entry.note.t - NOTE_EARLY_SECONDS > time) break;
+    if (entry.resolved || time >= entry.end) continue;
+    const off = voiced ? Math.abs(midi - singTargetMidi(entry)) : 0;
+    if (!active || off < best) { active = entry; best = off; }
+  }
+  const cents = active && voiced ? (midi - singTargetMidi(active)) * 100 : null;
+  const stay = live.inTune && live.entry === active ? SING_LEAVE_CENTS : 0;
+  live.entry = active; live.cents = cents;
+  live.inTune = cents !== null && Math.abs(cents) <= live.limit + stay;
+  live.ratio = voiced ? pitchLane(midi - songTonicMidi(currentSong) - songShift(currentSong)) : null;
+  if (voiced) {
+    live.heardMs = performance.now();
+    // On the note: the bird sits on its line. Off it: the bird shows where the voice really is,
+    // so it never flies to the right note for a singer on the wrong one.
+    live.bird = live.inTune ? active.note.ratio : live.ratio;
+  }
+  if (active && time >= active.note.t)
+    (active.sing ??= {held:0, voiced:0, sum:0}).grade = gradeNote(active, scoringMode === 'relaxed');
+  singTrace.push({t:time, ratio:live.ratio, inTune:live.inTune, on:Boolean(active)});
+  while (singTrace.length > 1 && time - singTrace[0].t > SING_TRACE_SECONDS) singTrace.shift();
+}
+// Why a note fell short of Perfect, in two words.
+function singWhy(entry, result) {
+  if (result.name === 'Perfect') return '';
+  const sing = entry.sing, strict = scoringMode !== 'relaxed', grades = noteGrades(!strict);
+  if (!sing || sing.voiced < 0.02) return 'no voice';
+  const side = sing.sum / sing.voiced < 0 ? 'low' : 'high';
+  if (result.name === 'Miss') {
+    if (!(result.medianError <= grades[2].cents + 1e-7)) return 'too ' + side;
+    if (strict && !(result.timingError <= grades[2].timing + 1e-9)) return 'late';
+    return 'too short';
+  }
+  const up = grades[grades.findIndex(grade => grade.name === result.name) - 1];
+  if (!up) return '';
+  if (result.medianError > up.cents + 1e-7) return 'a bit ' + side;
+  if (strict && result.timingError > up.timing + 1e-9) return 'a bit late';
+  return 'hold longer';
+}
+function singResolved(entry) {
+  const feedback = judgementFeedback[judgementFeedback.length - 1], why = singWhy(entry, entry.result);
+  (entry.sing ??= {held:0, voiced:0, sum:0}).why = why;
+  if (why) singLive.slips[why] = (singLive.slips[why] || 0) + 1;
+  feedback.text = why ? `${entry.result.name} · ${why}` : entry.result.name;
+}
+function singSlipSummary() {
+  const top = singLive && Object.entries(singLive.slips).sort((a, b) => b[1] - a[1])[0];
+  return top ? `<br>Most common slip: ${top[0]} (${top[1]} ${top[1] === 1 ? 'note' : 'notes'})` : '';
+}
+
+function singY(ratio) {
+  const [low, high] = laneWindow();
+  return SING_BOT - (Math.max(low, Math.min(high, ratio)) - low) / (high - low) * (SING_BOT - SING_TOP);
+}
+function singBar(x, y, w, h) {
+  const r = Math.min(h / 2, w / 2);
+  ctx.beginPath(); ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function drawSingView() {
+  const live = singLive, xAt = t => SING_NOW_X + (t - gameTime) * SING_SPEED;
+  const [low, high] = laneWindow();
+  const font = size => `bold ${size}px "Segoe UI", Arial, sans-serif`;
+  ctx.save();
+  ctx.fillStyle = 'rgba(5,31,31,.74)'; ctx.fillRect(0, 0, W, H);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.textBaseline = 'middle';
+
+  // Lanes: one line for each step of the scale. Their names go on last, over everything that scrolls.
+  const lanes = [];
+  for (let octave = Math.floor(low); octave <= Math.ceil(high); octave++) {
+    for (let i = 0; i < 7; i++) {
+      const ratio = octave + NOTE_LANES[i];
+      if (ratio < low - 1e-6 || ratio > high + 1e-6) continue;
+      const y = singY(ratio);
+      lanes.push([SOLFEGE[i], y]);
+      ctx.strokeStyle = i === 0 ? 'rgba(190,255,225,.42)' : 'rgba(152,215,189,.2)'; ctx.lineWidth = i === 0 ? 2 : 1;
+      ctx.beginPath(); ctx.moveTo(40, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+  }
+
+  // The catch band of the note being judged: anywhere inside it counts.
+  const now = live.entry;
+  if (now) {
+    const edge = cents => singY(pitchLane(melodySemitones(now.note.ratio) + cents / 100));
+    const x0 = Math.max(40, xAt(now.note.t)), x1 = xAt(now.end), top = edge(live.limit), bottom = edge(-live.limit);
+    ctx.fillStyle = live.inTune ? 'rgba(167,255,152,.17)' : 'rgba(255,255,255,.08)';
+    if (x1 > x0) ctx.fillRect(x0, top, x1 - x0, bottom - top);
+  }
+
+  // Bars: one a note, as long as the note. Each fills by how much of it has counted so far.
+  ctx.font = font(15); ctx.textAlign = 'left';
+  for (const entry of noteJudgements) {
+    const {note, end} = entry, x = xAt(note.t), stop = xAt(end);
+    if (x > W + 20) break;
+    if (stop < -60) continue;
+    const y = singY(note.ratio), width = Math.max(10, stop - x - 2), started = gameTime >= note.t;
+    const result = entry.result, grade = result ?? entry.sing?.grade;
+    singBar(x, y - 12, width, 24);
+    ctx.fillStyle = result ? (result.name === 'Miss' ? 'rgba(122,48,48,.85)' : 'rgba(40,74,64,.92)') : started ? '#31594d' : '#3f8f79';
+    ctx.fill();
+    const share = Math.min(1, (entry.sing?.held || 0) / Math.max(0.001, end - note.t));
+    if (share > 0) {
+      singBar(x, y - 12, Math.max(10, width * share), 24);
+      ctx.fillStyle = grade && grade.name !== 'Miss' ? grade.color : '#d5e6df'; ctx.fill();
+    }
+    singBar(x, y - 12, width, 24);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = result ? (result.name === 'Miss' ? '#ff9393' : result.color) : started ? '#fff3b0' : 'rgba(255,255,255,.35)';
+    ctx.stroke();
+    if (note.lyric && x > 34) {
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(6,30,26,.9)';
+      ctx.fillStyle = result ? 'rgba(255,255,255,.4)' : started ? '#ffe66d' : '#ffffff';
+      ctx.strokeText(note.lyric, x + 1, y - 26); ctx.fillText(note.lyric, x + 1, y - 26);
+    }
+  }
+
+  // Now.
+  ctx.strokeStyle = '#fffbd6'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(SING_NOW_X, SING_TOP - 26); ctx.lineTo(SING_NOW_X, SING_BOT + 22); ctx.stroke();
+
+  // The voice as the judge heard it: green where it counted, red where it did not.
+  let previous = null;
+  ctx.lineWidth = 5;
+  for (const point of singTrace) {
+    if (point.ratio !== null && previous && previous.ratio !== null && point.t > previous.t && point.t - previous.t <= MAX_OBSERVATION_GAP + 1e-9) {
+      ctx.strokeStyle = point.inTune ? '#8dffa0' : point.on ? '#ff9d9d' : 'rgba(255,255,255,.75)';
+      ctx.beginPath(); ctx.moveTo(xAt(previous.t), singY(previous.ratio)); ctx.lineTo(xAt(point.t), singY(point.ratio)); ctx.stroke();
+    }
+    previous = point;
+  }
+  if (previous && previous.ratio !== null && gameTime - previous.t <= 0.08) {
+    const y = singY(previous.ratio);
+    ctx.fillStyle = '#ffffff'; ctx.lineWidth = 4;
+    ctx.strokeStyle = live.inTune ? '#8dffa0' : live.entry ? '#ffb199' : '#ffffff';
+    ctx.beginPath(); ctx.arc(SING_NOW_X, y, 8, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    if (live.entry && live.cents !== null && !live.inTune) {
+      // Which way to go, pointing from the voice towards the note.
+      const way = live.cents < 0 ? -1 : 1, tip = y + way * 34, base = y + way * 18; // too low: the arrow points up the screen
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath(); ctx.moveTo(SING_NOW_X, tip); ctx.lineTo(SING_NOW_X - 10, base); ctx.lineTo(SING_NOW_X + 10, base); ctx.closePath(); ctx.fill();
+    }
+  }
+
+  // Lane names, in a strip the bars slide under.
+  ctx.fillStyle = 'rgba(5,31,31,.92)'; ctx.fillRect(0, SING_TOP - 30, 40, SING_BOT - SING_TOP + 56);
+  ctx.font = font(13); ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(226,255,243,.85)';
+  for (const [name, y] of lanes) ctx.fillText(name, 20, y);
+
+  // The bird: visuals only. It is drawn from birdY, which the game loop steers from live.bird.
+  if (singBird) {
+    ctx.save();
+    ctx.translate(SING_BIRD_X, singY(yToRatio(birdY))); ctx.scale(.62, .62);
+    drawBird(0, 0, birdAngle);
+    ctx.restore();
+  }
+
+  // The words of the line being sung, under the lanes.
+  let focus = now ? noteJudgements.indexOf(now) : noteJudgements.findIndex(entry => entry.end > gameTime);
+  const phrases = SONG_DATA[currentSong] ? songPlay(currentSong).phrases : LYRIC_LINES;
+  const line = phrases.find(([start, end]) => focus >= start && focus <= end);
+  if (line && pipeSchedule[line[0]].t - gameTime < 3) {
+    const words = [];
+    for (let i = line[0]; i <= line[1]; i++) if (pipeSchedule[i]?.lyric) words.push({text:pipeSchedule[i].lyric, i});
+    let size = 19; ctx.font = font(size);
+    const wide = text => ctx.measureText(text)?.width || 0;
+    const total = () => words.reduce((sum, word) => sum + wide(word.text) + 7, -7);
+    while (size > 12 && total() > W - 28) ctx.font = font(--size);
+    let x = (W - total()) / 2;
+    ctx.textAlign = 'left';
+    for (const word of words) {
+      const sounding = now && word.i === focus && gameTime >= now.note.t;
+      ctx.fillStyle = sounding ? '#ffe66d' : word.i < focus ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.9)';
+      ctx.fillText(word.text, x, SING_BOT + 46);
+      x += wide(word.text) + 7;
+    }
+  }
+
+  // The grade of the note just finished, and why: one fixed place, so it can be read while singing.
+  judgementFeedback = judgementFeedback.filter(shown => gameTime - shown.t < SING_GRADE_SECONDS);
+  const shown = judgementFeedback[judgementFeedback.length - 1];
+  if (shown) {
+    const age = gameTime - shown.t;
+    ctx.globalAlpha = Math.max(0, Math.min(1, (SING_GRADE_SECONDS - age) / .3));
+    ctx.font = font(age < .12 ? 27 : 24); ctx.textAlign = 'center';
+    const width = (ctx.measureText(shown.text)?.width || 150) + 30;
+    singBar(W / 2 - width / 2, SING_TOP - 48, width, 36);
+    ctx.fillStyle = 'rgba(4,24,22,.88)'; ctx.fill();
+    ctx.fillStyle = shown.color; ctx.fillText(shown.text, W / 2, SING_TOP - 29);
+  }
+  ctx.restore();
+}
+
+function setSingView(view) {
+  if (!Object.hasOwn(SING_VIEWS, view) || state === 'playing' || isStartingSong) return;
+  singView = view;
+  try { localStorage.setItem('oohwoo_sing_view_v1', view); } catch (_) {}
+  updateSingViewUI();
+}
+function updateSingViewUI() {
+  for (const view of Object.keys(SING_VIEWS))
+    document.getElementById(view === 'lanes' ? 'btnViewLanes' : 'btnViewClassic').setAttribute?.('aria-checked', String(view === singView));
+  const box = document.getElementById('singBird');
+  box.checked = singBird; box.disabled = singView !== 'lanes';
+  document.getElementById('singViewInfo').textContent = singView === 'lanes'
+    ? 'Your singing is judged by itself: bars fill while it counts.' + (singBird ? ' The bird follows.' : ' No bird.')
+    : 'The earlier screen: the bird flies from your voice.';
+}
+for (const view of Object.keys(SING_VIEWS))
+  document.getElementById(view === 'lanes' ? 'btnViewLanes' : 'btnViewClassic').addEventListener('click', () => setSingView(view));
+document.getElementById('singBird').addEventListener('change', event => {
+  singBird = Boolean(event.target.checked);
+  try { localStorage.setItem('oohwoo_sing_bird_v1', singBird ? 'on' : 'off'); } catch (_) {}
+  updateSingViewUI();
+});
+updateSingViewUI();
+
 function makeNoteJudgement(note, next) {
   return {note, end:note.end ?? Math.min(next?.t ?? note.t + 0.4, note.t + 0.4), samples:[], resolved:false};
 }
+
+const RELAXED_GRADES = [
+  {...NOTE_GRADES[0], cents:65, coverage:0.60},
+  {...NOTE_GRADES[1], cents:90, coverage:0.40},
+  {...NOTE_GRADES[2], cents:120, coverage:0.25},
+];
+function noteGrades(relaxed = false) { return relaxed ? RELAXED_GRADES : NOTE_GRADES; }
 
 // Samples are time intervals, so coverage and median are independent of render FPS.
 function gradeNote(entry, relaxed = false) {
@@ -3073,12 +3373,7 @@ function gradeNote(entry, relaxed = false) {
     } else { runStart=null; runEnd=null; }
   }
   const timingError = arrival === null ? Infinity : Math.abs(arrival-note.t);
-  const grades = relaxed ? [
-    {...NOTE_GRADES[0], cents:65, coverage:0.60},
-    {...NOTE_GRADES[1], cents:90, coverage:0.40},
-    {...NOTE_GRADES[2], cents:120, coverage:0.25},
-  ] : NOTE_GRADES;
-  for (const grade of grades) {
+  for (const grade of noteGrades(relaxed)) {
     let correct = 0, allowance = duration*0.15;
     for (let i=0; i<samples.length; i++) {
       const s=samples[i], seconds=Math.max(0,Math.min(end,s.b)-Math.max(note.t,s.a));
@@ -3151,6 +3446,7 @@ function resolveNoteJudgement(entry, override) {
     (scoringMode === 'hybrid' && result.name === 'Perfect' ? 'Catch + pitch!' : 'Caught!') : result.name,
     color:result.color,t:entry.guided?.caughtAt ?? gameTime,x:birdX+28,y:birdY-28,
     ...(result.guided ? {guided:true,assisted:result.assisted,index:noteJudgements.indexOf(entry)} : {})});
+  if (singLive && singViewOn()) singResolved(entry);
 }
 
 function updateCoinJudgements(time, previousTime, previousY, midi) {
@@ -3470,10 +3766,13 @@ function updateNoteJudgements(time, midi, fallback=false, observed=true) {
       const target=targetMidi(entry);
       const competing=owner && owner!==entry && b>entry.note.t &&
         Math.abs(targetMidi(owner)-target)>0.001;
-      entry.samples.push({a,b,unobserved:!observed,error:competing ? Infinity : Number.isFinite(midi) ? Math.abs(midi-target)*100 : null});
+      const error=competing ? Infinity : Number.isFinite(midi) ? Math.abs(midi-target)*100 : null;
+      entry.samples.push({a,b,unobserved:!observed,error});
+      if (singLive) singHeard(entry,a,b,error,Number.isFinite(midi) ? (midi-target)*100 : null);
     }
     if (time>=entry.end) resolveNoteJudgement(entry);
   }
+  if (singLive) updateSingLive(time,midi,observed);
   judgementLastTime=Math.max(previous,time);
 }
 
@@ -3834,7 +4133,7 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2026-12-22.1';
+const GAME_BUILD = '2026-12-26.1';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.
@@ -3850,6 +4149,7 @@ function startFlightLog() {
   flightLogStartMs = performance.now();
   flightLog = { build: GAME_BUILD, startedAt: new Date().toISOString(), song: currentSong, part: play.label,
     keyShift: songShift(currentSong), tonicMidi: play.tonicMidi, laneWindow: laneWindow(), scoring: scoringMode,
+    view: singViewOn() ? 'lanes' : 'classic', singBird,
     micEnabled, micReady, mic: micTiming, userAgent: navigator.userAgent,
     screen: [window.innerWidth, window.innerHeight, window.devicePixelRatio || 1],
     columns: FLIGHT_LOG_COLUMNS, readerCodes: FLIGHT_READER_CODES, inputCodes: FLIGHT_INPUT_CODES,
@@ -4636,6 +4936,8 @@ function drawComparison() {
 
 function startGame(song) {
   scoringMode = comparison ? 'relaxed' : Object.hasOwn(SCORING_MODES, scoringSelect.value) ? scoringSelect.value : 'strict';
+  // Sing lanes has no coins to touch: the two coin modes fall back to the forgiving judge there.
+  if (singViewOn() && usesCoinScoring()) scoringMode = 'relaxed';
   scoreDisplay.title = SCORING_MODES[scoringMode].name;
   score = 0;
   combo = 0;
@@ -4652,6 +4954,8 @@ function startGame(song) {
   noteJudgements=pipeSchedule.map((n,i) => makeNoteJudgement(n,pipeSchedule[i+1]));
   judgementCounts={Perfect:0,Great:0,Good:0,Miss:0}; bestCombo=0;
   judgementFeedback=[]; judgementLastTime=gameTime; fallbackJudgementUsed=false;
+  resetSingLive();
+  document.body?.classList[singViewOn() ? 'add' : 'remove']('singing-lanes');
   if (isGuidedVoice()) comparison.guidance = {lastVoice:-Infinity};
   if (isArcadeComparison()) {
     startArcadeJudge();
@@ -4714,7 +5018,7 @@ function songComplete() {
   document.getElementById('performanceReport').innerHTML=`<strong style="font-size:42px;color:#ffe66d">${report.rank}</strong><br>`+
     `${songPlay(currentSong).label} · ${SCORING_MODES[scoringMode].name}<br>Performance ${report.performance.toFixed(1)}%<br>${usesCoinScoring() ? 'Coins caught' : 'Notes hit'} ${report.hits}/${report.total} (${report.total ? (100*report.hits/report.total).toFixed(1) : '0.0'}%)<br>`+
     `Perfect ${judgementCounts.Perfect} · Great ${judgementCounts.Great}<br>`+
-    `Good ${judgementCounts.Good} · Miss ${judgementCounts.Miss}<br>Best combo ${bestCombo}`+
+    `Good ${judgementCounts.Good} · Miss ${judgementCounts.Miss}<br>Best combo ${bestCombo}`+singSlipSummary()+
     (fallbackJudgementUsed?'<br><small>Includes keyboard/touch practice</small>':'');
   showScreen('complete');
 }
@@ -5173,11 +5477,13 @@ function gameLoop(ts) {
     const now = performance.now();
     const sample = latestVoice && now-latestVoice.now <= MAX_OBSERVATION_GAP*1000 ? latestVoice : null;
     const {heardPitch=-1,rawPitch=-1,pitchTrusted=false} = sample || {};
-    const freshAttack = pendingAttack;
+    // Sing lanes: the bird is told what the judge heard and nothing else (see SING VIEW).
+    const lanes = singViewOn() && singLive;
+    const freshAttack = lanes ? glideSeconds > 0 : pendingAttack;
     pendingAttack = false;
     // Grace period: brief mic dropouts between words/breaths still count as "singing"
     // so the bird doesn't flicker into glide-mode mid-phrase.
-    const micSinging = micEnabled && (now - lastSingMs) < MIC_GRACE_MS;
+    const micSinging = micEnabled && (now - (lanes ? singLive.heardMs : lastSingMs)) < MIC_GRACE_MS;
     const keyActive = keyRatio >= 0;
     const touchActive = !comparison && touchHeld;
     const judgementMidi = keyActive ? songTonicMidi(currentSong)+melodySemitones(keyRatio)+songShift(currentSong) :
@@ -5206,7 +5512,7 @@ function gameLoop(ts) {
       if (quick) followQuickPitch(quick, dt, keyActive, pitchTrusted);
       else {
         if (keyActive) flightRatioFiltered = null;
-        const targetRatio = keyActive ? keyRatio : rawPitch > 0
+        const targetRatio = keyActive ? keyRatio : lanes ? singLive.bird ?? pitchRatioSmooth : rawPitch > 0
           ? steadyFlightRatio(pitchRatioSmooth, dt, freshAttack) : flightRatioFiltered ?? pitchRatioSmooth;
         const targetY = ratioToY(Math.max(laneWindow()[0],Math.min(laneWindow()[1],targetRatio))); // Off-range singing goes gently to an edge, not an off-screen target.
         attackSeconds = freshAttack && !keyActive ? 0 : attackSeconds + dt;
@@ -5214,7 +5520,8 @@ function gameLoop(ts) {
         followPitch(targetY, dt, BIRD_MAX_SPEED * attackEase);
       }
       setMicIndicator(sample?.midi != null ? 'active' : micEnabled && micReady ? 'ready' : 'off');
-      micStatus.textContent = keyActive ? '🎹 Key ' + [...heldKeys].join('+') : '🎤 ' + SOLFEGE[laneIndex(pitchRatioSmooth)];
+      micStatus.textContent = keyActive ? '🎹 Key ' + [...heldKeys].join('+') :
+        '🎤 ' + SOLFEGE[laneIndex(lanes && singLive.ratio !== null ? singLive.ratio : pitchRatioSmooth)];
     } else if (touchActive) {
       birdVY -= 600 * dt;
       birdVY *= Math.pow(0.88, dt * 60);
@@ -5356,7 +5663,7 @@ function gameLoop(ts) {
     for (let i = 0; i < pipeSchedule.length && pipeSchedule[i].t <= gameTime; i++) {
       if (pipeSchedule[i].end === undefined || gameTime < pipeSchedule[i].end) activeNoteIdx = i;
     }
-    updatePitchFeedback(pitchTrusted && sample?.midi != null ? rawPitch : -1, keyActive, touchActive);
+    updatePitchFeedback((lanes || pitchTrusted) && sample?.midi != null ? rawPitch : -1, keyActive, touchActive);
     updateKaraoke(activeNoteIdx);
     if (comparison) updateComparison(gameTime,activeNoteIdx,judgementMidi,dt,!keyActive && pitchTrusted && micSinging);
 
@@ -5379,6 +5686,11 @@ function gameLoop(ts) {
   drawBackground();
   if (comparison && state === 'playing') {
     drawComparison();
+    animId = requestAnimationFrame(gameLoop);
+    return;
+  }
+  if (state === 'playing' && singViewOn() && singLive) {
+    drawSingView();
     animId = requestAnimationFrame(gameLoop);
     return;
   }

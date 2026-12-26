@@ -108,6 +108,30 @@ the game, and it saves each run's flight log (see "Version label and flight reco
   feed the game clean pitch numbers and cannot see this kind of fault: they all passed while the real
   game lost half the voice.
 
+## Sing lanes: the judge and the bird are separate (rule set 2026-12-26, Galvin)
+
+Galvin: "Can the singing on the right pitch and time have its own feedback? Then the bird will just fly
+there as visuals." Code: the `SING VIEW` block in `index.html`. Test: `node tests/sing-view.cjs`.
+
+- **Two layers, one way only.** The judge (`updateNoteJudgements`, `gradeNote`) hears the voice and the
+  chart. The Sing view shows what it thinks while the note is still sounding (`singLive`, `singHeard`,
+  `updateSingLive`). The bird is handed that answer (`singLive.bird`) and flies there. **Nothing of the
+  bird may go back into the score, into which readings count, or into a prompt.** `tests/sing-view.cjs`
+  plays the same singer with the bird shown, hidden and stuck on the floor: every grade must match.
+- **The bird never flies to the right note for a singer on the wrong one.** In tune (inside the widest
+  limit that still earns a grade: 90 cents, 120 on the forgiving judge) it sits on the note's line. Out of
+  tune it shows the voice's real height. No pull towards the note on this screen.
+- **Feedback uses the judge's own numbers**, never a second opinion: the bar fill is the hold the judge
+  counted, the grade shown mid-note is `gradeNote` on the samples so far, and the reason comes from the
+  final result (`singWhy`).
+- Silence: the bird still glides down (Galvin, 2026-12-07). A glide can never cost a note.
+- Two screens, picked on the song screen and kept per browser (`oohwoo_sing_view_v1`): **Sing lanes**
+  (default) and **Classic flight**, the screen before, unchanged. `?view=classic` or `?view=lanes` picks
+  one for a visit. "Show the bird" is `oohwoo_sing_bird_v1`. Compare flights and Type are not affected.
+- The reference tests keep the classic screen (`gameHarness({view})`, default `'classic'`). A test with
+  its own fake page must answer `oohwoo_sing_view_v1`, or it tests Sing lanes without meaning to.
+- Not touched: the microphone, the pitch reader, the overtone guard, the limits and the points.
+
 ## Bird "feel" physics (`followPitch` and `gameLoop` in `index.html`)
 
 Re-tuned 2026-12-07 after Galvin's playtest ("not smooth, wonky when it rises or descends, no smooth
@@ -346,7 +370,7 @@ How notes and words are built (second pass plus 2026-10-10 recording refinements
 
 1. **Main menu** — song select + live pitch tester + "Set up my voice" calibration button
 2. **Calibration** — 2-step: sing lowest note, then highest note (2-second hold each)
-3. **Gameplay HUD** — bird, pipes, score, mic indicator dot
+3. **Gameplay HUD** — Sing lanes (bars, voice line, grades, small bird) by default, or Classic flight (bird, coins); score, mic indicator dot
 4. **Game over** — score + retry
 5. **Song complete** — victory screen
 

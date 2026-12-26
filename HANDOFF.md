@@ -1,6 +1,42 @@
 # HANDOFF — OohWoo
 
-Last updated: 2026-12-22 (SGT)
+Last updated: 2026-12-26 (SGT)
+
+## Sing lanes: the judge has its own feedback, the bird only follows (2026-12-26, build 2026-12-26.1)
+
+- Galvin, 2026-12-26: "Should we make the singing work first then fit the bird in later?", then "Can the
+  singing on the right pitch and time have its own feedback? Then the bird will just fly there as
+  visuals", then "Can u build it then".
+- **On branch `claude/practical-edison-wsxc7y`, not on `main`, so not live.** Nothing is published until
+  the branch is merged into `main`.
+- Built: a new gameplay screen, **Sing lanes**, the default; **Classic flight** (the screen before) is one
+  tap away on the song screen, and so is "Show the bird". Rules in CLAUDE.md, "Sing lanes".
+  - Bars, one a note, as long as the note. A bar fills while the judge is counting the hold, in the colour
+    of the grade it is heading for.
+  - A line traces the voice: green where it counted, red where it did not. An arrow points to the note
+    when it is off.
+  - Each note ends with its grade and the reason in one fixed place: "Miss · too low", "Great · a bit
+    late", "Good · hold longer", "Miss · no voice".
+  - The results screen adds the commonest slip ("Most common slip: too low (12 notes)").
+  - The bird is small, beside the "now" line. On the note it sits on the note's line. Off the note it
+    shows where the voice really is. In silence it glides down, and that costs nothing.
+- The judge itself is **not changed**: same limits, same grades, same points as before. So a run scores
+  the same on both screens.
+- Automatically checked: 35 of the 36 `tests/*.cjs` (new: `tests/sing-view.cjs`; `tests/chart.cjs` needs the
+  `songs/` folder, which is not in git, and was not run in this session). In a real Chromium with a
+  synthetic singer as the microphone (the mic bench's WAV, headless): Jingle Bells Short practice 46 of
+  46 notes on Sing lanes and 46 of 46 on Classic flight, no page errors, echo cancelling off. Run twice:
+  the grades were identical once and one note apart once (a live run is never exactly repeatable; the
+  test with fixed input is exact). Screens looked at on a 390 x 844 phone size.
+- **Not checked with a real microphone, with a real voice, or on a phone.** The two open problems of
+  2026-12-22 are untouched: nobody has yet confirmed the echo-cancelling fix by ear, and music from
+  loudspeakers still reaches the microphone.
+- Known limits: after a breath the bird needs about a third of a second to climb back from its glide.
+  "Use keys or touch" still works on this screen; with touch the bird is the input, as before. The two
+  coin scoring modes have no coins to touch here, so they use the forgiving judge on this screen.
+- **Next for Galvin:** play one carol and one normal song on Sing lanes with headphones and say whether
+  the feedback matches what he hears himself sing. If it does, the bird can be made bigger and the old
+  screens and scoring lab removed.
 
 ## Echo cancelling was eating the voice (2026-12-22, build 2026-12-22.1)
 

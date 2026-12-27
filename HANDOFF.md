@@ -1,6 +1,76 @@
 # HANDOFF — OohWoo
 
-Last updated: 2026-12-22 (SGT)
+Last updated: 2026-12-26 (SGT)
+
+## Galvin picked Mix with hover (2026-12-26, build 2026-12-26.3)
+
+- Galvin, after watching the four clips: "Ok I like mix we can implement, now it feels smooth and
+  satisfying." The clip he means is D, "Mix + hover". So **Bird moves is Mix and Hover in breaths is on,
+  both by default.** Hover replaces his 2026-12-07 glide decision on Sing lanes only; Classic flight
+  still glides down in silence. Both switches stay on the song screen.
+- Same branch, not live. Automatically checked: 35 of the 36 `tests/*.cjs`. Not checked with a real
+  voice or on a phone.
+- His open question, answered in chat: the bird shows only what the game heard. A note sung right but
+  not heard gives no move and "Miss · no voice", so whether it feels good rests on the hearing, which
+  nobody has yet confirmed with a real microphone (see 2026-12-22 below).
+
+## Bird moves on a landed leap, and hovering in a breath (2026-12-26, build 2026-12-26.2)
+
+- Galvin, 2026-12-26: "it's an awkward jump to go from low to high in a short span of time", then a
+  sketch of two ideas: green, "doing loops like Sonic", and red, "spinning like a top". "Which is better
+  or mix both effects?" Not decided: both are built with a switch so he can compare.
+- Same branch, `claude/practical-edison-wsxc7y`, not live. Sing lanes only. Rules in CLAUDE.md, "Sing
+  flight".
+- Song screen, **Bird moves**: Mix (default), Loops, Corkscrew, Plain. A third to a fourth is a short
+  surge forward; a fifth or more is a loop (Loops, Mix) or a corkscrew (Corkscrew); in Mix only about
+  an octave gets the corkscrew. A move plays only when the leap is landed in tune, and folds away at
+  once if the voice leaves the note.
+- Song screen, **Hover in breaths**, off by default: in a breath the bird sinks slowly instead of
+  gliding to the floor, and lines up with the next note in the last half second. **This reverses
+  Galvin's 2026-12-07 decision (the bird keeps gliding down in silence), so it stays off until he says.**
+  It removes most of the long climbs, which were the awkward jumps.
+- Automatically checked: 35 of the 36 `tests/*.cjs` (`tests/chart.cjs` needs `songs/`); every setting
+  of Bird moves, with and without hover, gives the same grades as before. Recorded in a real Chromium
+  with a made-up singer on Row Your Boat (Quick play) and looked at frame by frame: the loop reads
+  clearly; the corkscrew is a flat painting turning edge on, so it reads less clearly.
+- **Not checked with a real voice or on a phone, and how it feels is Galvin's call.**
+- If he keeps the corkscrew, it wants a front view and a back view of the koel to look like a real turn.
+
+## Sing lanes: the judge has its own feedback, the bird only follows (2026-12-26, build 2026-12-26.1)
+
+- Galvin, 2026-12-26: "Should we make the singing work first then fit the bird in later?", then "Can the
+  singing on the right pitch and time have its own feedback? Then the bird will just fly there as
+  visuals", then "Can u build it then".
+- **On branch `claude/practical-edison-wsxc7y`, not on `main`, so not live.** Nothing is published until
+  the branch is merged into `main`.
+- Built: a new gameplay screen, **Sing lanes**, the default; **Classic flight** (the screen before) is one
+  tap away on the song screen, and so is "Show the bird". Rules in CLAUDE.md, "Sing lanes".
+  - Bars, one a note, as long as the note. A bar fills while the judge is counting the hold, in the colour
+    of the grade it is heading for.
+  - A line traces the voice: green where it counted, red where it did not. An arrow points to the note
+    when it is off.
+  - Each note ends with its grade and the reason in one fixed place: "Miss · too low", "Great · a bit
+    late", "Good · hold longer", "Miss · no voice".
+  - The results screen adds the commonest slip ("Most common slip: too low (12 notes)").
+  - The bird is small, beside the "now" line. On the note it sits on the note's line. Off the note it
+    shows where the voice really is. In silence it glides down, and that costs nothing.
+- The judge itself is **not changed**: same limits, same grades, same points as before. So a run scores
+  the same on both screens.
+- Automatically checked: 35 of the 36 `tests/*.cjs` (new: `tests/sing-view.cjs`; `tests/chart.cjs` needs the
+  `songs/` folder, which is not in git, and was not run in this session). In a real Chromium with a
+  synthetic singer as the microphone (the mic bench's WAV, headless): Jingle Bells Short practice 46 of
+  46 notes on Sing lanes and 46 of 46 on Classic flight, no page errors, echo cancelling off. Run twice:
+  the grades were identical once and one note apart once (a live run is never exactly repeatable; the
+  test with fixed input is exact). Screens looked at on a 390 x 844 phone size.
+- **Not checked with a real microphone, with a real voice, or on a phone.** The two open problems of
+  2026-12-22 are untouched: nobody has yet confirmed the echo-cancelling fix by ear, and music from
+  loudspeakers still reaches the microphone.
+- Known limits: after a breath the bird needs about a third of a second to climb back from its glide.
+  "Use keys or touch" still works on this screen; with touch the bird is the input, as before. The two
+  coin scoring modes have no coins to touch here, so they use the forgiving judge on this screen.
+- **Next for Galvin:** play one carol and one normal song on Sing lanes with headphones and say whether
+  the feedback matches what he hears himself sing. If it does, the bird can be made bigger and the old
+  screens and scoring lab removed.
 
 ## Echo cancelling was eating the voice (2026-12-22, build 2026-12-22.1)
 

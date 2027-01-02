@@ -57,9 +57,9 @@ async function main(args) {
     console.log(job.label.padEnd(36) + cell(results[i].before) + cell(results[i].after) + (results[i].after.leak.hintMs > 1000 ? ` message shown ${Math.round(results[i].after.leak.hintMs / 1000)} s` : ''));
   });
 }
-// pad: silence before the song, so that in run.cjs the music reaches the fake microphone about 50 to 100 ms after
+// pad: silence before the song, so that in run.cjs the music reaches the fake microphone roughly 0.1 s after
 // it is played, as on a phone. With less, the sound can arrive before it was played, which no real device does.
-function writeWav(out, song, voice = 'low', music = '0', pad = '2.03') {
+function writeWav(out, song, voice = 'low', music = '0', pad = '2.09') {
   const mic = micSound({ song, voice: voice === 'none' ? null : voice, music: music === 'headphones' ? null : +music });
   const before = Math.round(pad * RATE), n = before + mic.length, wav = Buffer.alloc(44 + 2 * n), level = songSound(song, 'full').level;
   wav.write('RIFF', 0); wav.writeUInt32LE(36 + 2 * n, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);

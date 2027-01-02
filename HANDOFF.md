@@ -2,13 +2,13 @@
 
 Last updated: 2027-01-02 (SGT)
 
-## Music from the phone's speaker no longer sings by itself (2027-01-02, build 2027-01-02.2)
+## Music from the phone's speaker no longer sings by itself (2027-01-02, build 2027-01-02.3)
 
 - Galvin asked for this to start on 2 January so the game can be ready by 10 January. On its own branch,
   **not on `main`, so not live.** Pull request asked for by him the same day; no merge until he says so.
-- Combined the same day with `main`'s new judge (pitch-first grades, SS, mic delay: build 2027-01-02.1).
-  Every figure below is from the combined game. The new judge forgives late notes, which made the leak worse
-  without this fix: a silent Jingle Bells scored 100 and SS in the simulation.
+- Combined the same day with `main`'s two scoring changes (builds 2027-01-02.1 and .2). Figures below are from the
+  combined game. **The new scoring counts any octave, so without this fix a silent player with the speaker on
+  scores 91 to 100.** That is how the live game is until this is merged.
 - **Found:** worse than the December notes said. "Hear my guide melody" is on by default and plays the tune
   itself over recorded songs, so the speaker sang the right notes on every song, not only on carols. The
   December bench left that tone out.
@@ -24,15 +24,14 @@ Last updated: 2027-01-02 (SGT)
 
   | Real Chrome, made-up singer, notes hit | Before (`?leak=off`) | Now |
   | --- | --- | --- |
-  | Jingle Bells, piano alone | 97 of 97 | 5 of 97 |
-  | Twinkle, nobody sings, guide melody on | 54 of 84 | 0 or 1 of 84 (three runs) |
-  | Row Your Boat, nobody sings, guide melody on | 90 of 100 | 5 of 100 |
-  | Twinkle, low voice, music as loud | 74 of 84 | 83 of 84 (headphones: 84) |
-  | Twinkle, recorded voice, music as loud | not run | 83 of 84 |
-  | Silent Night, low voice, music as loud | not run | 46 of 46 |
+  | Jingle Bells, nobody sings | 97 of 97 (build .2) | 7 of 97 |
+  | Twinkle, nobody sings, guide melody on | 80 of 84 | 2 of 84 |
+  | Row Your Boat, nobody sings, guide melody on | 90 of 100 (build .2) | 11 of 100 |
+  | Twinkle, low voice, music as loud | 74 of 84 (build .2) | 84 of 84 (headphones: 84) |
 
-  One further silent Twinkle run hit 34 of 84: the test file had started too early, so the music "arrived" 2 ms after it
-  was played, which no real device does. Started early on purpose, three runs out of three fail the same way.
+  "Build .2" marks a figure measured before the second combining, so before any octave counted.
+  Three silent runs hit 34, 47 and 54 notes because the test file had started too early: the music "arrived" 2 ms
+  after it was played, which no real device does. Started early on purpose, it fails the same way every time.
   `leak-bench.cjs --wav` now leaves more room and `run.cjs` prints a warning when it happens: repeat that run.
   Before combining, 24 of the 28 songs were compared in the simulation (not run: Rain Rain, Wheels On The Bus,
   Old McDonald, 5 Little Monkeys): headphone scores identical with and without the fix on every one. After combining,

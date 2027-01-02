@@ -1,6 +1,47 @@
 # HANDOFF — OohWoo
 
-Last updated: 2026-12-26 (SGT)
+Last updated: 2027-01-02 (SGT)
+
+## Music from the phone's speaker no longer sings by itself (2027-01-02, build 2027-01-02.3)
+
+- Galvin asked for this to start on 2 January so the game can be ready by 10 January. On its own branch,
+  **not on `main`, so not live.** Pull request asked for by him the same day; no merge until he says so.
+- Combined the same day with `main`'s two scoring changes (builds 2027-01-02.1 and .2). Figures below are from the
+  combined game. **The new scoring counts any octave, so without this fix a silent player with the speaker on
+  scores 91 to 100.** That is how the live game is until this is merged.
+- **Found:** worse than the December notes said. "Hear my guide melody" is on by default and plays the tune
+  itself over recorded songs, so the speaker sang the right notes on every song, not only on carols. The
+  December bench left that tone out.
+- **Built:** the game compares the microphone with the music it is playing, takes that music away, and
+  ignores what is left when it is far quieter than the music. Not the browser's echo cancelling, which
+  stays off. New line on the gameplay screen when the music drowns the voice. Songs, menus, judge, points
+  and bird are not touched. Rules, figures and limits: CLAUDE.md, "Speaker leak".
+- The December suggestion (ignore sound much quieter than the singer) was not used alone: it cannot help a
+  voice quieter than the music, and by itself it does nothing when nobody sings.
+- Automatically checked: 37 of the 38 `tests/*.cjs` (new: `tests/speaker-leak.cjs`; `tests/chart.cjs` needs
+  the `songs/` folder, which is not in git). New bench `tools/mic-bench/leak-bench.cjs`. The same sounds
+  through a real Chrome (`run.cjs`):
+
+  | Real Chrome, made-up singer, notes hit | Before (`?leak=off`) | Now |
+  | --- | --- | --- |
+  | Jingle Bells, nobody sings | 97 of 97 (build .2) | 7 of 97 |
+  | Twinkle, nobody sings, guide melody on | 80 of 84 | 2 of 84 |
+  | Row Your Boat, nobody sings, guide melody on | 90 of 100 (build .2) | 11 of 100 |
+  | Twinkle, low voice, music as loud | 74 of 84 (build .2) | 84 of 84 (headphones: 84) |
+
+  "Build .2" marks a figure measured before the second combining, so before any octave counted.
+  Three silent runs hit 34, 47 and 54 notes because the test file had started too early: the music "arrived" 2 ms
+  after it was played, which no real device does. Started early on purpose, it fails the same way every time.
+  `leak-bench.cjs --wav` now leaves more room and `run.cjs` prints a warning when it happens: repeat that run.
+  Before combining, 24 of the 28 songs were compared in the simulation (not run: Rain Rain, Wheels On The Bus,
+  Old McDonald, 5 Little Monkeys): headphone scores identical with and without the fix on every one. After combining,
+  the three bench songs were run again: same result.
+- **Every singer above is made by a computer.** Nobody has sung into this build, and it has not run on a phone.
+- **Next for Galvin:** on a phone, no headphones: (1) Jingle Bells, Melody practice, singing nothing;
+  (2) Jingle Bells, singing; (3) Twinkle, Full song, singing, volume half; (4) Twinkle again, volume full;
+  (5) Twinkle with headphones. After each: "Save flight log", and send the files.
+- **Next for the agent:** run `node tools/flight-report.cjs <file>` on each log and say what was not heard, and
+  why, before changing anything. The "speaker leak" lines come first: was it on, how late, how loud.
 
 ## Galvin picked Mix with hover (2026-12-26, build 2026-12-26.3)
 
@@ -91,7 +132,7 @@ Last updated: 2026-12-26 (SGT)
 - **Not fixed, second problem of similar size on recorded songs: the music itself reaching the microphone
   from loudspeakers.** Twinkle on the bench, score out of 100: headphones 96, speakers 61 (it was 55 with
   echo cancelling on). On speakers with nobody singing, the carol piano alone hit 97 of 97 notes.
-  Recommended next step, waiting on Galvin's yes: (1) a "Best with headphones" line on the song screen,
+  (Done differently on 2027-01-02, see the top.) Recommended then: (1) a "Best with headphones" line on the song screen,
   (2) a loudness guard that ignores sound much quieter than the player's own singing, measured on the
   bench before and after. Neither is built.
 - **Next for Galvin:** play one carol and one normal song on the live site, once with headphones, and say

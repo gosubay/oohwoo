@@ -7,11 +7,11 @@
 //   voice  loudness of the singer (0 = nobody sings)        leak  loudness of the leaked guide (0 = headphones)
 //   pad    seconds from "microphone opens" to song time 0. If run.cjs reports the voice early or late, change it.
 //
-// Carols only: their guide is built from the chart, so it can be rebuilt here. For a recorded song,
-// mix its files with ffmpeg instead (48 kHz, mono, 16-bit), for example:
-//   ffmpeg -i "separated/vocals/<song>.mp3" -i "audio/<song>.mp3" -filter_complex
-//     "[0:a]adelay=1890:all=1[v];[1:a]volume=0.25,adelay=1950:all=1[l];[v][l]amix=inputs=2:duration=longest:normalize=0"
-//     -ac 1 -ar 48000 -c:a pcm_s16le out.wav
+// Carols only. For a recorded song, or for a phone-like speaker and room, use
+//   node tools/mic-bench/leak-bench.cjs --wav mic.wav twinkle low 0
+// Do not mix a song's own separated vocal straight back with the song (the recipe this file used to give):
+// that "singer" is the very same sound wave the music contains, which no person can produce, and since
+// 2027-01-02 the game takes its own music away (see SPEAKER LEAK in index.html).
 const fs = require('node:fs');
 const { gameHarness } = require('../../tests/game-harness.cjs');
 const [out, song = 'jinglebells', mode = 'full', voiceArg = '0.25', leakArg = '0', padArg = '1.89'] = process.argv.slice(2);
@@ -20,7 +20,7 @@ const voice = +voiceArg, leak = +leakArg, pad = +padArg;
 const { run } = gameHarness({ mode });
 const play = JSON.parse(run(`JSON.stringify({scoreBased:!!songPlay('${song}','${mode}').scoreBased,shift:songShift('${song}'),
   notes:songPlay('${song}','${mode}').notes.map(n=>[n.t,n.end,n.midi])})`));
-if (!play.scoreBased) { console.error('Carols only. See the ffmpeg recipe at the top of this file for recorded songs.'); process.exit(1); }
+if (!play.scoreBased) { console.error('Carols only. For recorded songs: node tools/mic-bench/leak-bench.cjs --wav'); process.exit(1); }
 const { notes, shift } = play;   // shift: the key a first-time player gets; the guide plays in it, the singer sings in it
 const rate = 48000, total = Math.ceil((pad + notes[notes.length - 1][1] + 4) * rate);
 const sung = new Float32Array(total), guide = new Float32Array(total);

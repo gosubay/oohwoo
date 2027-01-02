@@ -40,6 +40,15 @@ if (C.guard !== undefined) {
 const rms = voiced.map(f => f[C.rms]).filter(Number.isFinite);
 if (rms.length) console.log(`loudness when voiced: typical ${q(rms, .5)}, quiet end ${q(rms, .1)} (for scale: the faint first half of the 2026-12-08 Twinkle run read about 0.03 and misread often, the clean half 0.47)`);
 if (log.faintHintMs !== undefined) console.log(`"Too quiet" hint was on screen for ${(log.faintHintMs / 1000).toFixed(1)}s`);
+if (log.leak) { // since build 2027-01-02.3: the game's own music in the microphone
+  const on = log.leak.onMs / 1000, loud = F.filter(f => f[C.music] > 0).map(f => f[C.music]), note = F.filter(f => f[C.noteMidi] !== null);
+  console.log(on < 1 ? 'speaker leak: none found (headphones, or the music never reached the microphone)' :
+    `speaker leak: the music was in the microphone and was taken away for ${on.toFixed(1)}s of ${seconds.toFixed(1)}s` +
+    ` (arrives ${log.leak.delayMs ?? '?'}ms late; guide melody ${log.guide ? 'on' : 'off'}); music loudness there: typical ${q(loud, .5)}, loud end ${q(loud, .9)}`);
+  const shut = note.filter(f => log.readerCodes[f[C.reader]] === 'music').length;
+  if (on >= 1) console.log(`  while a note was due, ${pct(shut, note.length)} was ignored as music (nobody singing, or a voice under a quarter of the music's loudness); ` +
+    `"Music too loud" shown for ${(log.leak.hintMs / 1000).toFixed(1)}s; lost track ${log.leak.forgot} times, sound gaps ${log.leak.lost}`);
+}
 // Voice runs and gaps
 let runs = [], current = null;
 for (const f of F) { if (f[C.hz] > 0) { current ??= { start: f[C.songTime], frames: 0 }; current.frames++; current.end = f[C.songTime]; } else if (current) { runs.push(current); current = null; } }

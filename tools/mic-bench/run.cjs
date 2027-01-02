@@ -8,6 +8,8 @@
 //
 //   node tools/mic-bench/run.cjs <mic.wav> <game|on|off> [song=jinglebells] [mode=full] [muted]
 //
+// To hear the run without the speaker-leak fix: GAME_URL=http://localhost:8080/index.html?leak=off node tools/...
+//
 //   game    use the game's own microphone settings      on / off   force echo cancelling on or off
 //   muted   no sound from the speakers. Echo cancelling then has nothing to cancel, so it tests nothing.
 //
@@ -88,7 +90,9 @@ const finish = async code => {
   await sleep(1500);
   const j = last.judgements, hit = j.Perfect + j.Great + j.Good, all = hit + j.Miss;
   console.log(`notes hit ${hit} of ${all} (Perfect ${j.Perfect}, Great ${j.Great}, Good ${j.Good}, Miss ${j.Miss}) · score ${last.score} · best combo ${last.bestCombo}`);
-  console.log(lines.filter(l => /flight-log|mic-level|Mic error/.test(l)).join('\n'));
+  console.log(lines.filter(l => /flight-log|mic-level|leak|Mic error/.test(l)).join('\n'));
+  const early = lines.map(l => /hears the music, (\d+) ms late/.exec(l)).some(m => m && +m[1] < 15);
+  if (early) console.log('WARNING: the file ran ahead, so the music "arrived" less than 15 ms after it was played. No real phone does that. Ignore this run and repeat it.');
   ws.close();
   await finish(0);
 })().catch(async error => { console.error('Bench failed:', error.message); await finish(1); });

@@ -78,16 +78,57 @@ the game, and it saves each run's flight log (see "Version label and flight reco
   | singer only (headphones) | 61 (72 notes hit) | **96** (82 notes hit) |
   | singer + music from speakers | 55 (73 hit) | 61 (78 hit) |
 
-- **Second problem, not fixed:** music reaching the microphone from loudspeakers costs about as much as
-  echo cancelling did on a recorded song (96 down to 61 above), because the pitch reader hears the
-  instruments between and under the words. Headphones remove it. On speakers with nobody singing, the
-  carol piano (it plays the tune) hit 97 of 97 notes by itself at a strong leak; Twinkle's backing hit 5 of
-  84, and the "Too quiet" hint stayed up the whole song. No guard is built yet (Galvin's decision, see
-  HANDOFF).
+- **Second problem:** music reaching the microphone from loudspeakers cost about as much (96 down to 61
+  above). Since build 2027-01-02.3 the game takes its own music away itself: see "Speaker leak" below.
 - To compare on any device without a new version: add `?echo=on` to the address. Every flight log records
   the setting actually in force (`mic.settings.echoCancellation`).
 - **Not checked on a phone or with a real microphone:** the bench uses a real Chrome and its real sound
   processing, but a file instead of a microphone and a simulated leak (the music 60 ms late, quieter).
+
+## Speaker leak: the game takes its own music out of the microphone (added 2027-01-02)
+
+- **Why it was needed:** without headphones the microphone hears the song, and the song contains the tune.
+  Worst part, missed in December: **"Hear my guide melody" is on by default** and plays the exact tune as a
+  tone over every recorded song. With the judge of 2027-01-02 (any octave, late notes allowed, weak readings) and
+  without this fix, nobody singing gets Pitch 91 on Twinkle, 98 on Row Your Boat and 100 on Jingle Bells.
+- Code: the `SPEAKER LEAK` block in `index.html` (`leakClean`, called by `detectPitch`). Everything a song
+  plays passes `tapBacking`, so the game knows exactly what left the speaker. It finds how late that
+  arrives, learns how this speaker and room colour it, subtracts it, and ignores what is left if it is under
+  a quarter of the music's loudness (`LEAK_GATE`, 12 dB down; log reason `music`).
+- **Rules.** (1) It is not the browser's echo cancelling and must never act like it: it learns slowly, and
+  a moment with a loud left-over (somebody singing) hardly counts. Any change here must keep the `steady`
+  and `recorded` singers of the bench level with headphones. Tried and removed the same day: forgetting
+  faster when it "fits badly" (to follow a moved phone) cost the recorded voice 12 points.
+  (2) On headphones it stays off and the reader gets the raw microphone: grades are identical note for note.
+  (3) It knows the sound being played, never the chart or the note due.
+- Any new sound played during a song must go through the `speakers` node of `playBackingTrack`, or the
+  microphone hears it as a voice (the comparison flights' chime does not, and is not taken away).
+- When the music drowns the voice the microphone line reads "🎧 Music too loud · lower it or use headphones" (`updateLeakHint`: under a quarter of the due time heard, over about 3 s).
+- `?leak=off` in the address switches it off for comparison. Every flight log carries `leak` (seconds on,
+  delay, hint time), `guide`, and per frame `music` (its loudness at the microphone); `flight-report` prints them.
+- **Measure:** `node tools/mic-bench/leak-bench.cjs` (before and after, about a minute; needs ffmpeg),
+  `--hard` for awkward cases, `--wav` to make a file for `run.cjs`. Test: `node tests/speaker-leak.cjs`.
+  Pitch out of 100, build 2027-01-02.3 (music as loud as the voice, pretend phone speaker):
+
+  | | Headphones | Speaker before | Speaker now |
+  | --- | --- | --- | --- |
+  | Twinkle, nobody sings | 0 | 91 (81 of 84 notes) | 0 (0 notes) |
+  | Row Your Boat, nobody sings | 0 | 98 (100 of 100 notes) | 2 to 7 (3 to 7 notes) |
+  | Jingle Bells, nobody sings | 0 | 100 (97 of 97 notes) | 8 (8 notes) |
+  | Jingle Bells, singer 3 semitones wrong | 11 | 74 | 12 |
+  | Twinkle, low voice | 98 | 95 | 98 |
+  | Twinkle, high voice, music 6 dB louder | 98 | 95 | 98 |
+  | Twinkle, recorded voice | 99 | 98 | 99 |
+  | Row Your Boat, recorded voice | 92 | 98 | 93 |
+
+  The good singers' "before" figures mean little: the speaker was singing the notes for them.
+- A moment ignored as music must also lose its weak reading (`weakFrequency`), or the judge hears the piano there.
+- **Limits, measured:** the first 1 to 3 seconds of music still count as singing on songs without an intro
+  (up to about 8 notes of a carol, once 11 of Row Your Boat in real Chrome); music 12 dB louder than the voice
+  costs about 12 points and at 18 dB half the score or more is lost (the message shows); speakers across an
+  echoing room leave enough to hit about 60 of 100 notes with nobody singing; with nobody singing a carol also
+  scores if the phone is moved (62) or is a cheap one at full volume (31).
+- **Not checked with a real voice, a real microphone or a phone.** Cost: about 1 ms per reading on a PC.
 
 ## Microphone bench (added 2026-12-22): test the real browser sound path without singing
 
@@ -266,6 +307,8 @@ frame.** Constants live near `GRAVITY`. Test: `node tests/flight-feel.cjs`.
   reproduces the bird within a few px, which is the check that the replay is faithful.
 - Column `guard` (added 2026-12-08.1): how many semitones the overtone guard moved that reading (0 = not
   touched). `hz` is always what the reader heard, before the guard.
+- Column `music` (added 2027-01-02.3): loudness of the game's own music at the microphone, 0 when none is being
+  taken away. While it is above 0, `hz`, `confidence` and `rms` describe what was left after taking it away.
 - Loudness matters: in the 2026-12-08 Twinkle run the voice reached the reader at about 0.03 for the first
   40 s (misreads, voice lost 30-50% of each note) and at 0.47 afterwards (clean). `flight-report` prints it.
 - Tests: `node tests/flight-log.cjs`.

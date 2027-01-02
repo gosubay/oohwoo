@@ -108,6 +108,34 @@ the game, and it saves each run's flight log (see "Version label and flight reco
   feed the game clean pitch numbers and cannot see this kind of fault: they all passed while the real
   game lost half the voice.
 
+## Scoring, Timing, SS and the voice check (Galvin, 2027-01-02)
+
+Galvin: "in karaoke the main thing is more of the pitch and less of the timing", "isn't the voice for the
+singer's vocal range and not specific to the song?", "let's add SS". Tests: `tests/note-judgement.cjs`,
+`tests/singer-first.cjs`. Measured on his own six flight logs of that day.
+
+- **Pitch decides the grade.** `gradeNote` takes a note wherever it fits best from 0.10 s early to 0.20 s
+  late. The way in (first 30%, 0.15 s at most) is free. Of the rest: 65% within 35 cents Perfect, 50% within
+  65 Great, 35% within 90 Good. "Sing along" is easier: 65/90/120 cents and 60/40/25%.
+- **Skipping a note is not paid for by the next one.** Where the next note is the same pitch, a voice past
+  the end of its own note counts only if it carries on from inside it (`voiceOf`).
+- **Timing is a grade of its own** (`timingSummary`, `noteOffset`) and never touches the points.
+- **Ranks**: SS 98 or more with nothing missed and Timing A or better, "Sing accurately" only; S 95, A 85,
+  B 75, C 65, D 50. His good runs give A, B, A, A and B, his deliberately bad one F. He chose this over a
+  stricter version. Do not tighten it without asking him.
+- **Mic delay** (`micDelayFor`): what the microphone delivers was sung about 0.12 s earlier on his phone. The
+  voice is judged at the moment it was sung; keys, touch and the comparison flights have no allowance. The
+  voice check measures it with three beeps (`measureMicDelay`); with headphones on it cannot, and the usual
+  0.12 s is used. Saved in `oohwoo_mic_delay_v1` and written in every flight log (`micDelayMs`).
+- **Voice is the singer's**, one pick for every song; `defaultSongShift` picks each song's octave. The voice
+  check is shown before the first song sung on a device, once, and can be skipped ("Check my voice" later).
+- **The song clock** (`audibleTimeOf`) never goes back. A phone restarted its output timestamp in the middle
+  of his Two Tigers run and the song jumped 14.7 s: a timestamp that makes no sense is now ignored.
+- **Are the notes right?** `node tools/check-charts-with-singer.cjs [song]` has the original singer play the
+  chart. 2027-01-02, Quick play: 20 of the 22 recorded songs give 95% or more, If You're Happy 92%, The More We
+  Get Together 84% (several voices at once). It checks the chart against the recording, and never makes a
+  song "verified": only his listening does.
+
 ## Sing lanes: the judge and the bird are separate (rule set 2026-12-26, Galvin)
 
 Galvin: "Can the singing on the right pitch and time have its own feedback? Then the bird will just fly
@@ -388,8 +416,8 @@ How notes and words are built (second pass plus 2026-10-10 recording refinements
 
 ## Screens
 
-1. **Main menu** — song select + live pitch tester + "Set up my voice" calibration button
-2. **Calibration** — 2-step: sing lowest note, then highest note (2-second hold each)
+1. **Main menu** — song select + live pitch tester + "Check my voice" button
+2. **Voice check** — three beeps (mic delay), then three notes to sing back
 3. **Gameplay HUD** — Sing lanes (bars, voice line, grades, small bird) by default, or Classic flight (bird, coins); score, mic indicator dot
 4. **Game over** — score + retry
 5. **Song complete** — victory screen

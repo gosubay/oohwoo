@@ -40,10 +40,15 @@ function finish(grades,offsets,mode='strict') {
 }
 const notes=(perfect,great,good=0,miss=0)=>[...Array(perfect).fill('Perfect'),...Array(great).fill('Great'),...Array(good).fill('Good'),...Array(miss).fill('Miss')];
 assert.equal(finish(notes(42,0),[0]).rank,'SS');
-assert.equal(finish(notes(38,4),[0]).rank,'SS','four Greats in 42 notes still make SS');
-assert.equal(finish(notes(37,5),[0]).rank,'S');
+assert.equal(finish(notes(37,5),[0]).rank,'SS','five Greats in 42 notes still make SS');
+assert.equal(finish(notes(34,8),[0]).rank,'S');
 assert.equal(finish(notes(41,0,0,1),[0]).rank,'S','a missed note rules SS out');
-assert.equal(finish(notes(42,0),[.2]).rank,'S','late all the way: the pitch is perfect, SS is not earned');
+// One score out of 100: 75% pitch, 25% timing (Galvin, 2027-01-02).
+assert.equal(finish(notes(42,0),[0]).final,100);
+assert.equal(finish(notes(42,0),[.2]).final,87.5,'late all the way: perfect pitch, half the timing');
+assert.equal(finish(notes(42,0),[.2]).rank,'A');
+assert.ok(Math.abs(finish(notes(0,42),[0]).final-85)<1e-9);
+assert.equal(finish(notes(5,0,0,37),[0]).final,75*5/42,'too little sung: nothing for timing');
 assert.equal(finish(notes(42,0),[.2]).timing.side,'late');
 assert.equal(finish(notes(42,0),[0],'relaxed').rank,'S','the easier judge stops at S');
 assert.equal(finish(notes(5,0,0,37),[0]).timing,null,'too little sung to grade the timing');
@@ -60,7 +65,7 @@ for(const [error,label,combo] of [[0,'Perfect',1],[50,'Great',2],[80,'Good',0],[
   assert.equal(run('noteJudgements.at(-1).result.name'),label);assert.equal(run('combo'),combo);
 }
 assert.equal(run('bestCombo'),2);assert.ok(Math.abs(run('performanceSummary().performance')-57.5)<1e-8);
-assert.equal(run('performanceSummary().rank'),'D');
+{const r=JSON.parse(run('JSON.stringify(performanceSummary())'));assert.ok(Math.abs(r.final-(.75*57.5+.25*(r.timing?.points??0)))<1e-8);assert.equal(r.rank,run(`performanceRank(${Math.round(r.final)})`))}
 run('songComplete()');assert.match(element('performanceReport').innerHTML,/Good 1 · Miss 1/);
 assert.equal(run('judgementFeedback.length'),4);
 run('startGame("twinkle")');assert.equal(run('bestCombo'),0);assert.equal(run('judgementFeedback.length'),0);

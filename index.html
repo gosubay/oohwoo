@@ -740,7 +740,7 @@
       <div class="title" style="font-size:28px; color:#90EE90;">SONG COMPLETE!</div>
       <div class="score-label" style="margin-top:15px;">Final Score</div>
       <div class="score-big" id="completeScore">0</div>
-      <div style="font-size:12px; color:#95d5b2; margin:0 0 8px;">points</div>
+      <div id="completeScoreUnit" style="font-size:12px; color:#95d5b2; margin:0 0 8px;">points</div>
       <div id="performanceReport" style="font-size:14px;line-height:1.5;text-align:center;margin-bottom:12px;"></div>
       <p id="completeComfortMessage">Adjust your next attempt</p><div class="range-actions"><button class="btn secondary" id="completeTooHigh">Too high ↓</button><button class="btn secondary" id="completeTooLow">Too low ↑</button></div>
       <button class="btn" id="btnPlayAgain">Play Again</button>
@@ -1810,6 +1810,7 @@ function finishTypingGame() {
   const stats=typingStats(r);let best=r.score;
   try {best=Math.max(r.score,Number(localStorage.getItem(typingBestKey(r.speed)))||0);localStorage.setItem(typingBestKey(r.speed),String(best));}catch(_){}
   document.getElementById('completeScore').textContent=String(r.score);
+  document.getElementById('completeScoreUnit').textContent='points';
   document.getElementById('performanceReport').innerHTML=`Twinkle · English verse prototype · ${r.speed}×<br>${r.collected}/42 notes collected<br>Typing accuracy ${stats.accuracy.toFixed(1)}% · ${stats.wpm.toFixed(1)} WPM<br>WPM: accepted characters ÷ 5 per active song minute;<br>count-in and pauses excluded, including prepared letters.<br>Best at this speed: ${best}`;
   state='complete';showScreen('complete');document.body?.classList.add('typing-results');
 }
@@ -2359,7 +2360,7 @@ function analysePitchPCM(input, sampleRate) {
     const value = pitchNormalized[lag]; best = Math.min(best, value);
     if (value < PITCH_YIN_THRESHOLD && value <= pitchNormalized[lag-1] && value < pitchNormalized[lag+1]) { selected = lag; break; }
   }
-  if (selected < 0) return fail('aperiodic', rms, Math.max(0, 1-best));
+  if (selected < 0) return {...fail('aperiodic', rms, Math.max(0, 1-best)), ...weakPitch(rate, maxLag)};
   const prev = pitchDifference[selected-1], center = pitchDifference[selected], next = pitchDifference[selected+1];
   const denom = prev - 2*center + next;
   const offset = Math.abs(denom) > 1e-20 ? Math.max(-.5, Math.min(.5, .5*(prev-next)/denom)) : 0;
@@ -2374,6 +2375,29 @@ function analysePitchPCM(input, sampleRate) {
   const windowMs = (window + period) / rate * 1000;
   return { frequency, voiced: true, confidence, rms, reason: 'voiced', windowMs,
     windowCenterAgeMs: windowMs/2 + filterDelay*1000 };
+}
+
+// WEAK READINGS (2027-01-02). Low notes and quick words with the music playing often miss the limit above by
+// a little: on seven of Galvin's runs that was 1 in 7 of the moments a note was due. The best guess for such
+// a moment was right 68 to 94 times in 100 on the recorded singers put an octave down with music over them,
+// and about 10 in 100 with music alone. So the judge may use it (see sampleVoice),
+// though never to learn which octave somebody sings in.
+const PITCH_WEAK_CONFIDENCE = 0.60;
+function weakPitch(rate, maxLag) {
+  let lag = -1, value = 1 - PITCH_WEAK_CONFIDENCE;
+  for (let i = Math.ceil(rate / MAX_FREQ); i < maxLag; i++) {
+    const v = pitchNormalized[i];
+    if (v < value && v <= pitchNormalized[i-1] && v < pitchNormalized[i+1]) { lag = i; value = v; }
+  }
+  if (lag < 0) return {weakFrequency: -1};
+  const prev = pitchDifference[lag-1], center = pitchDifference[lag], next = pitchDifference[lag+1], bend = prev - 2*center + next;
+  return {weakFrequency: rate / (lag + (Math.abs(bend) > 1e-20 ? Math.max(-.5, Math.min(.5, .5*(prev-next)/bend)) : 0))};
+}
+// Only while somebody is singing: as loud as a third of the voice heard so far, which music from the speaker is not.
+const WEAK_LOUDNESS_SHARE = 0.35;
+function weakReading() {
+  return pitchReading.weakFrequency > 0 && voiceLevel !== null && pitchReading.rms >= voiceLevel * WEAK_LOUDNESS_SHARE
+    ? pitchReading.weakFrequency : -1;
 }
 
 function detectPitch() {
@@ -2600,7 +2624,7 @@ function updatePitchFeedback(freq, keyActive = false, touchActive = false) {
   else if (!voiced) feedback.textContent = 'Sing the guide note';
   else {
     // Use detected pitch/register, never the smoothed bird height or a grace-period sample.
-    const cents = (trackedMidi - targetMidi) * 100;
+    const cents = (nearestOctave(trackedMidi, targetMidi) - targetMidi) * 100;
     if (singLive && singViewOn()) {
       // The same limits the judge uses: spot on, close enough to count, or not counting.
       const spot = Math.abs(cents) <= noteGrades(scoringMode === 'relaxed')[0].cents, counts = singLive.inTune;
@@ -3073,7 +3097,7 @@ let score = 0;
 let combo = 0;
 
 const SCORING_MODES = {
-  strict: {name:'Sing accurately', help:'Sing the right note and hold it. Pitch decides your grade, up to SS. Timing has a grade of its own.'},
+  strict: {name:'Sing accurately', help:'Sing the right note and hold it. Your score out of 100 is 75% pitch and 25% timing. SS needs 98 and no misses.'},
   relaxed: {name:'Sing along', help:'Easier: near enough counts, and a short hold will do. The top grade here is S.'},
   coins: {name:'Catch coins', help:'Touch a gold coin with the bird: 1 point. Your sung accuracy is not graded.'},
   hybrid: {name:'Coins + pitch', help:'Touch a coin: 0.8 points, or 1 point with matching pitch. Both build combo.'},
@@ -3170,6 +3194,9 @@ const NOTE_GRADES = [
   {name:'Good', cents:90, coverage:0.35, weight:0.5, color:'#8edcff'},
 ];
 let noteJudgements = [], judgementCounts = {}, bestCombo = 0;
+// voiceTrack: every moment a voice was heard in this run, for the Timing grade.
+const VOICE_TRACK_MAX = 60000;
+let voiceTrack = [];
 let judgementFeedback = [], judgementLastTime = null, fallbackJudgementUsed = false;
 
 // ============================================================
@@ -3238,9 +3265,12 @@ function updateSingLive(time, midi, observed) {
     // Sounding now, or about to: a singer who comes in a breath early is already heading for that note.
     if (entry.note.t - NOTE_EARLY_SECONDS > time) break;
     if (entry.resolved || time >= entry.end) continue;
-    const off = voiced ? Math.abs(midi - singTargetMidi(entry)) : 0;
+    const off = voiced ? Math.abs(nearestOctave(midi, singTargetMidi(entry)) - singTargetMidi(entry)) : 0;
     if (!active || off < best) { active = entry; best = off; }
   }
+  // Between notes the voice is drawn in the octave of the note coming up.
+  const near = active ?? noteJudgements.find(entry => entry.end > time) ?? noteJudgements.at(-1);
+  if (voiced && near) midi = nearestOctave(midi, singTargetMidi(near));
   const cents = active && voiced ? (midi - singTargetMidi(active)) * 100 : null;
   const stay = live.inTune && live.entry === active ? SING_LEAVE_CENTS : 0;
   live.entry = active; live.cents = cents;
@@ -3992,6 +4022,13 @@ function updateArcadeJudge(time, previous, midi, observed) {
 }
 
 const MAX_OBSERVATION_GAP = .060;
+// ANY OCTAVE COUNTS (Galvin, 2027-01-02). The right note an octave up or down is the right note, as in
+// karaoke. It also means a sound misheard an octave off can no longer spoil the notes after it.
+// A voice within 8 semitones is left where it is, so the line on screen does not flip about.
+function nearestOctave(midi, target) {
+  const away = midi - target;
+  return comparison || Math.abs(away) <= 8 ? midi : target + away - 12 * Math.round(away / 12);
+}
 function updateNoteJudgements(time, midi, fallback=false, observed=true) {
   if (!Number.isFinite(time)) return;
   if (fallback) fallbackJudgementUsed=true;
@@ -4013,8 +4050,10 @@ function updateNoteJudgements(time, midi, fallback=false, observed=true) {
     songTonicMidi(currentSong)+melodySemitones(entry.note.ratio))+songShift(currentSong);
   const relaxed=scoringMode==='relaxed';
   const overlapping=noteJudgements.filter(e => !e.resolved && time>=e.note.t && time<=e.end);
+  const away=entry => Math.abs(nearestOctave(midi,targetMidi(entry))-targetMidi(entry));
   const owner=Number.isFinite(midi) ? overlapping.reduce((best,e) =>
-    !best || Math.abs(midi-targetMidi(e))<Math.abs(midi-targetMidi(best)) ? e : best,null) : null;
+    !best || away(e)<away(best) ? e : best,null) : null;
+  if (Number.isFinite(midi) && time>previous && voiceTrack.length<VOICE_TRACK_MAX) voiceTrack.push({a:previous,b:time,midi});
   for (const entry of noteJudgements) {
     if (entry.note.t-SING_EARLY_SECONDS>time) break;
     // A note already graded still listens to the end of its window: the Timing grade wants all of it.
@@ -4023,9 +4062,10 @@ function updateNoteJudgements(time, midi, fallback=false, observed=true) {
       const target=targetMidi(entry);
       const competing=owner && owner!==entry && b>entry.note.t && time<=entry.end &&
         Math.abs(targetMidi(owner)-target)>0.001;
-      const error=competing ? Infinity : Number.isFinite(midi) ? Math.abs(midi-target)*100 : null;
+      const sung=Number.isFinite(midi) ? nearestOctave(midi,target) : null;
+      const error=competing ? Infinity : sung!==null ? Math.abs(sung-target)*100 : null;
       entry.samples.push({a,b,unobserved:!observed,error});
-      if (singLive && !entry.resolved) singHeard(entry,a,b,error,Number.isFinite(midi) ? (midi-target)*100 : null);
+      if (singLive && !entry.resolved) singHeard(entry,a,b,error,sung!==null ? (sung-target)*100 : null);
     }
   }
   // A Perfect note is settled as it ends. Anything less waits a moment, in case the voice is only late.
@@ -4039,26 +4079,66 @@ function updateNoteJudgements(time, midi, fallback=false, observed=true) {
   judgementLastTime=Math.max(previous,time);
 }
 
-// SS (Galvin, 2027-01-02): near-perfect pitch, nothing missed, and the timing to match. Only the
-// accurate judge gives it, so an SS always means the same thing.
-const SS_PERFORMANCE = 98;
+// THE FINAL SCORE (Galvin, 2027-01-02): one number out of 100, three quarters pitch and one quarter
+// timing. SS is 98 or more with nothing missed, and only the accurate judge gives it.
+const FINAL_PITCH_SHARE = 0.75, SS_FINAL = 98;
 function performanceRank(points) { return points>=95?'S':points>=85?'A':points>=75?'B':points>=65?'C':points>=50?'D':'F'; }
-// Timing: of the notes that were sung, how close to the beat they were. Never part of the points.
+// Timing: how close to the beat each sung note was. A note that was missed because that part of the song
+// was rushed or dragged counts as well, for nothing.
 const TIMING_STEPS = [[0.08, 1], [0.14, 0.8], [Infinity, 0.5]];
+const DRIFT_MAX = 0.60, DRIFT_STEP = 0.05, DRIFT_AROUND = 1; // seconds
+const DRIFT_FIT = 0.5, DRIFT_GAIN = 0.3, DRIFT_OWN = 0.25;
+// Missed notes that were sung in tune, but well before or after their place. One note could match by
+// chance, so the whole stretch around it (1 s each way) has to fit better at the same shift.
+function driftedNotes() {
+  const missed = noteJudgements.filter(e => e.result?.name === 'Miss');
+  if (!missed.length || !voiceTrack.length) return [];
+  const shifts = [];
+  for (let i = 0; i <= Math.round(DRIFT_MAX / DRIFT_STEP); i++) { shifts.push(i * DRIFT_STEP); if (i) shifts.push(-i * DRIFT_STEP); }
+  const limit = NOTE_GRADES[2].cents / 100 + 1e-7;
+  const fits = new Map();
+  const fit = entry => {
+    if (fits.has(entry)) return fits.get(entry);
+    const target = singTargetMidi(entry), length = Math.max(0.001, entry.end - entry.note.t);
+    const from = entry.note.t + Math.min(NOTE_ONSET_SECONDS, length * NOTE_ONSET_SHARE), held = shifts.map(() => 0);
+    for (const v of voiceTrack) {
+      if (v.b < from - DRIFT_MAX) continue;
+      if (v.a > entry.end + DRIFT_MAX) break;
+      if (Math.abs(nearestOctave(v.midi, target) - target) > limit) continue;
+      shifts.forEach((shift, i) => { held[i] += Math.max(0, Math.min(v.b, entry.end + shift) - Math.max(v.a, from + shift)); });
+    }
+    const made = {held, sung: entry.end - from};
+    fits.set(entry, made);
+    return made;
+  };
+  return missed.map(entry => {
+    const around = noteJudgements.filter(e => e.note.t <= entry.end + DRIFT_AROUND && e.end >= entry.note.t - DRIFT_AROUND).map(fit);
+    const all = around.reduce((sum, f) => sum + f.sung, 0);
+    const shares = shifts.map((_, i) => around.reduce((sum, f) => sum + f.held[i], 0) / all);
+    const best = shares.indexOf(Math.max(...shares)), shift = shifts[best], own = fit(entry);
+    const drifted = (shift > SING_LATE_SECONDS || shift < -SING_EARLY_SECONDS) && shares[best] >= DRIFT_FIT &&
+      shares[best] >= shares[0] + DRIFT_GAIN && own.held[best] >= own.sung * DRIFT_OWN;
+    return drifted ? {entry, shift} : null;
+  }).filter(Boolean);
+}
 function timingSummary() {
-  const sung=noteJudgements.filter(e => Number.isFinite(e.result?.offset)).map(noteOffset);
+  const onTime=noteJudgements.filter(e => Number.isFinite(e.result?.offset)).map(noteOffset);
+  const drifted=driftedNotes().map(d => d.shift), sung=[...onTime,...drifted];
   if (!sung.length || sung.length < noteJudgements.length * 0.3) return null; // too little sung to say
-  const points=100*sung.reduce((sum,o) => sum+TIMING_STEPS.find(([limit]) => Math.abs(o)<=limit+1e-9)[1],0)/sung.length;
+  const points=100*onTime.reduce((sum,o) => sum+TIMING_STEPS.find(([limit]) => Math.abs(o)<=limit+1e-9)[1],0)/sung.length;
   const late=sung.filter(o => o>0.08+1e-9).length, early=sung.filter(o => o<-0.08-1e-9).length;
-  return {points, rank:performanceRank(points), late, early, side:late>early ? 'late' : early>late ? 'early' : ''};
+  return {points, rank:performanceRank(points), late, early, drifted:drifted.length, side:late>early ? 'late' : early>late ? 'early' : ''};
 }
 function performanceSummary() {
   const total=noteJudgements.length;
   const hits=(judgementCounts.Perfect||0)+(judgementCounts.Great||0)+(judgementCounts.Good||0);
   const performance=total ? 100*((judgementCounts.Perfect||0)+0.8*(judgementCounts.Great||0)+0.5*(judgementCounts.Good||0))/total : 0;
-  const timing=usesCoinScoring() || comparison ? null : timingSummary();
-  const superb=scoringMode==='strict' && total>0 && hits===total && performance>=SS_PERFORMANCE && timing?.points>=85;
-  return {total,hits,performance,timing,rank:superb ? 'SS' : performanceRank(performance)};
+  const both=!usesCoinScoring() && !comparison, timing=both ? timingSummary() : null;
+  // The coin modes and the comparison flights have no timing: their score is what was caught.
+  const final=both ? FINAL_PITCH_SHARE*performance+(1-FINAL_PITCH_SHARE)*(timing?.points ?? 0) : performance;
+  const shown=Math.round(final); // the letter always agrees with the number on screen
+  const superb=scoringMode==='strict' && total>0 && hits===total && shown>=SS_FINAL;
+  return {total,hits,performance,timing,final,rank:superb ? 'SS' : performanceRank(shown)};
 }
 
 function drawJudgementFeedback() {
@@ -4410,12 +4490,12 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2027-01-02.1';
+const GAME_BUILD = '2027-01-02.2';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.
 const FLIGHT_LOG_COLUMNS = ['ms', 'songTime', 'hz', 'confidence', 'rms', 'reader', 'trusted', 'singing',
-  'heard', 'target', 'birdY', 'birdVY', 'noteMidi', 'centsOff', 'register', 'combo', 'speed', 'input', 'guard'];
+  'heard', 'target', 'birdY', 'birdVY', 'noteMidi', 'centsOff', 'register', 'combo', 'speed', 'input', 'guard', 'weakHz'];
 const FLIGHT_READER_CODES = ['voiced', 'quiet', 'aperiodic', 'out-of-range'];
 const FLIGHT_INPUT_CODES = ['none', 'mic', 'keys', 'touch'];
 const FLIGHT_LOG_MAX_FRAMES = 30000; // about 8 minutes at 60 frames a second
@@ -4446,7 +4526,7 @@ function recordFlightFrame(now, rawPitch, trusted, singing, input) {
     round(pitchRatioSmooth, 4), round(flightRatioFiltered, 4), round(birdY, 1), round(birdVY, 0),
     inNote && Number.isFinite(note.midi) ? note.midi + flightLog.keyShift : null,
     voiced ? round(flightPitch.cents, 0) : null, registerOffset, combo, round(flightSpeed, 3), input,
-    voiced ? overtoneFold : 0]);
+    voiced ? overtoneFold : 0, voiced ? 0 : round(Math.max(0, weakReading()), 1)]);
 }
 function finishFlightLog(endedBy) {
   if (!flightLog) return;
@@ -4463,7 +4543,7 @@ function finishFlightLog(endedBy) {
     log.noteGrades = noteJudgements.map(entry => entry.result.name);
     log.noteOffsets = noteJudgements.map(entry => Number.isFinite(entry.result.offset) ? noteOffset(entry) : null);
     const summary = performanceSummary();
-    Object.assign(log, {rank:summary.rank, pitchPoints:+summary.performance.toFixed(1),
+    Object.assign(log, {rank:summary.rank, finalPoints:+summary.final.toFixed(1), driftedNotes:summary.timing?.drifted ?? null, pitchPoints:+summary.performance.toFixed(1),
       timingRank:summary.timing?.rank ?? null, timingPoints:summary.timing ? +summary.timing.points.toFixed(1) : null});
   }
   lastFlightLog = log;
@@ -5235,7 +5315,7 @@ function startGame(song) {
   pipeSchedule = buildPipes(songInfo.notes, songInfo.introOffset || 0);
   noteJudgements=pipeSchedule.map((n,i) => makeNoteJudgement(n,pipeSchedule[i+1]));
   judgementCounts={Perfect:0,Great:0,Good:0,Miss:0}; bestCombo=0;
-  judgementFeedback=[]; judgementLastTime=gameTime; fallbackJudgementUsed=false;
+  judgementFeedback=[]; voiceTrack=[]; judgementLastTime=gameTime; fallbackJudgementUsed=false;
   resetSingLive();
   document.body?.classList[singViewOn() ? 'add' : 'remove']('singing-lanes');
   if (isGuidedVoice()) comparison.guidance = {lastVoice:-Infinity};
@@ -5294,14 +5374,17 @@ function songComplete() {
   stopBackingTrack();
   state = 'complete';
   combo = 0; updateComboHUD();
-  document.getElementById('completeScore').textContent = score;
-  if (comparison) return completeComparison();
-  const report=performanceSummary();
+  if (comparison) { document.getElementById('completeScore').textContent = score; return completeComparison(); }
+  const report=performanceSummary(), singing=!usesCoinScoring();
+  // One score, out of 100. What the combo earned is a small line of its own.
+  document.getElementById('completeScore').textContent = Math.round(report.final);
+  document.getElementById('completeScoreUnit').textContent = 'out of 100';
   document.getElementById('performanceReport').innerHTML=`<strong style="font-size:42px;color:#ffe66d">${report.rank}</strong><br>`+
-    (report.timing ? `Timing <strong style="color:#8edcff">${report.timing.rank}</strong>${report.timing.side && report.timing.points<85 ? ` · mostly ${report.timing.side}` : ''}<br>` : '')+
-    `${songPlay(currentSong).label} · ${SCORING_MODES[scoringMode].name}<br>Pitch ${report.performance.toFixed(1)}%<br>${usesCoinScoring() ? 'Coins caught' : 'Notes hit'} ${report.hits}/${report.total} (${report.total ? (100*report.hits/report.total).toFixed(1) : '0.0'}%)<br>`+
-    `Perfect ${judgementCounts.Perfect} · Great ${judgementCounts.Great}<br>`+
-    `Good ${judgementCounts.Good} · Miss ${judgementCounts.Miss}<br>Best combo ${bestCombo}`+singSlipSummary()+
+    (singing ? `<span style="font-size:17px">Pitch <strong>${Math.round(report.performance)}</strong> · Timing <strong>${report.timing ? Math.round(report.timing.points) : '–'}</strong></span><br>` : '')+
+    (report.timing?.side && report.timing.points<85 ? `Mostly ${report.timing.side}${report.timing.drifted ? ` · ${report.timing.drifted} ${report.timing.drifted===1?'note':'notes'} sung too ${report.timing.side} to count` : ''}<br>` : '')+
+    `${songPlay(currentSong).label} · ${SCORING_MODES[scoringMode].name}<br>${usesCoinScoring() ? 'Coins caught' : 'Notes hit'} ${report.hits}/${report.total}<br>`+
+    `Perfect ${judgementCounts.Perfect} · Great ${judgementCounts.Great} · Good ${judgementCounts.Good} · Miss ${judgementCounts.Miss}`+singSlipSummary()+
+    `<br><small>Combo points ${score} · best combo ${bestCombo}</small>`+
     (fallbackJudgementUsed?'<br><small>Includes keyboard/touch practice</small>':'');
   showScreen('complete');
 }
@@ -5730,7 +5813,8 @@ function sampleVoice(time, dt) {
   // A clear pitch change is evidence immediately, even while the bird eases
   // toward it. A doubtful blip, visual grace or an absent sample is not.
   const accepted = micEnabled && micReady && rawPitch > 0 && (sure || pitchTrusted);
-  const midi = accepted ? midiOf(rawPitch)-registerOffset : null;
+  const weak = comparison || accepted || heardPitch > 0 ? -1 : weakReading();
+  const midi = accepted ? midiOf(rawPitch)-registerOffset : weak > 0 ? midiOf(weak)-registerOffset : null;
   latestVoice = {now, heardPitch, rawPitch, pitchTrusted, midi};
   if (!usesCoinScoring() && keyRatio < 0 && (comparison || !touchHeld)) {
     const observed = !gap && (accepted || heardPitch <= 0);

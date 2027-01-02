@@ -71,4 +71,33 @@ for (const voice of ['Low', 'Medium', 'High']) for (const mode of ['full', 'quic
   }
 }
 run("playMode='quick'");
+// RUSHED AND DRAGGED NOTES count in Timing, for nothing (Galvin, 2027-01-02). The tune sung in full, but
+// for one stretch well ahead of the music: those notes are missed, and Timing has to say why.
+{
+  const h=gameHarness({mode:'quick',view:'lanes'});
+  h.run("startGame('littlebunny')");
+  const sing=(shift,away=0)=>JSON.parse(h.run(`(()=>{startGame('littlebunny');judgementLastTime=noteJudgements[0].note.t-1;
+    const list=noteJudgements.map((e,i)=>({a:e.note.t+(i>=12&&i<26?${shift}:0),b:e.end+(i>=12&&i<26?${shift}:0),m:singTargetMidi(e)+(i>=12&&i<26?${away}:0)}));
+    for(let t=noteJudgements[0].note.t-1;t<noteJudgements.at(-1).end+1;t+=.01){const n=list.find(x=>t>=x.a&&t<x.b);gameTime=t;updateNoteJudgements(t,n?n.m:null)}
+    return JSON.stringify({...performanceSummary(),miss:judgementCounts.Miss})})()`));
+  const onTime=sing(0),rushed=sing(-.45),dragged=sing(.5),wrong=sing(0,1.5);
+  assert.equal(onTime.rank,'SS');assert.equal(onTime.timing.drifted,0);
+  assert.ok(rushed.miss>=5,'rushed notes are still missed');
+  assert.ok(rushed.timing.drifted>=rushed.miss*.6,JSON.stringify(rushed));assert.equal(rushed.timing.side,'early');
+  assert.ok(rushed.timing.points<85,'Timing shows the rush');
+  assert.ok(dragged.timing.drifted>=3);assert.equal(dragged.timing.side,'late');
+  assert.ok(wrong.miss>=10);assert.ok(wrong.timing.drifted<=1,'wrong notes say nothing about timing');
+}
+// A SOUND THE READER IS NEARLY SURE OF counts for the judge, but only while somebody is singing.
+{
+  const h=gameHarness({mode:'quick',view:'lanes'});
+  const weak=(rms,level)=>h.run(`voiceLevel=${level};pitchReading={...pitchReading,frequency:-1,voiced:false,weakFrequency:146.8,rms:${rms}};weakReading()`);
+  assert.equal(weak(.10,.12),146.8);
+  assert.equal(weak(.03,.12),-1,'far quieter than the voice: that is the music');
+  assert.equal(weak(.10,null),-1,'nobody has sung yet');
+  const read=noise=>h.run(`(()=>{let seed=11;const x=new Float32Array(4096);for(let i=0;i<x.length;i++){seed=seed*16807%2147483647;x[i]=.1*Math.sin(2*Math.PI*146.8*i/48000)+${noise}*(seed/1073741823-1)}return analysePitchPCM(x,48000)})()`);
+  assert.ok(read(0).voiced&&read(0).weakFrequency===undefined);
+  const rough=read(.16);assert.equal(rough.voiced,false);assert.ok(Math.abs(1200*Math.log2(rough.weakFrequency/146.8))<60,JSON.stringify(rough));
+  assert.equal(read(3).voiced,false);
+}
 console.log('PASS: clock restart, slower headphones, beeps read at five delays, the judge allows for the delay, one Voice for every song.');

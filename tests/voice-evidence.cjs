@@ -46,8 +46,17 @@ assert.equal(run('registerOffset'),0,'two isolated readings cannot prove a regis
 run(`singleNote();pipeSchedule=buildPipes([{t:0,end:1,midi:62,ratio:0,phrase:1},{t:1,end:2,midi:74,ratio:1,phrase:2}]);
   noteJudgements=pipeSchedule.map(n=>makeNoteJudgement(n));`);
 for(let i=1;i<=135;i++){now+=1000/60;run(`gameTime=${i}/60;singingToRatio(hzOf(62));updateNoteJudgements(gameTime,trackedMidi)`)}
-assert.equal(run('judgementCounts.Perfect'),1,'a steady D4 cannot follow an authored D4-D5 leap');
-assert.equal(run('judgementCounts.Miss'),1);
+assert.equal(run('judgementCounts.Perfect'),2,'the right note counts in any octave (Galvin, 2027-01-02)');
+for(const [wrong,why] of [[61,'a semitone out'],[69,'a fifth up'],[68,'a tritone out']]) {
+  run('singleNote()');
+  for(let i=1;i<=75;i++) run(`gameTime=${i}/60;updateNoteJudgements(gameTime,${wrong})`);
+  assert.equal(run('judgementCounts.Miss'),1,why+' is still a wrong note');
+}
+for(const octave of [50,74,86]) {
+  run('singleNote()');
+  for(let i=1;i<=75;i++) run(`gameTime=${i}/60;updateNoteJudgements(gameTime,${octave})`);
+  assert.equal(run('judgementCounts.Perfect'),1,'octave '+octave);
+}
 console.log('PASS: onset continuity, unobserved gaps, frozen PCM, unconfirmed attacks, and register ambiguity.');
 
 // Feed the same 10 ms observations with a render gap and a capture gap.

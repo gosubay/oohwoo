@@ -114,13 +114,24 @@ Galvin: "in karaoke the main thing is more of the pitch and less of the timing",
 singer's vocal range and not specific to the song?", "let's add SS". Tests: `tests/note-judgement.cjs`,
 `tests/singer-first.cjs`. Measured on his own six flight logs of that day.
 
-- **Pitch decides the grade.** `gradeNote` takes a note wherever it fits best from 0.10 s early to 0.20 s
+- **One final score out of 100: 75% Pitch, 25% Timing** (Galvin, 2027-01-02: "75/25"; `performanceSummary`,
+  `FINAL_PITCH_SHARE`). The results page shows that number and its letter, Pitch and Timing small under it, and
+  what the combo earned as "Combo points". Coin modes and comparison flights have no timing.
+- **The right note counts in any octave** (Galvin, same day; `nearestOctave`), on screen as in the score. A
+  semitone, a fifth or a tritone out is still wrong. Not in comparison flights.
+- **Pitch.** `gradeNote` takes a note wherever it fits best from 0.10 s early to 0.20 s
   late. The way in (first 30%, 0.15 s at most) is free. Of the rest: 65% within 35 cents Perfect, 50% within
   65 Great, 35% within 90 Good. "Sing along" is easier: 65/90/120 cents and 60/40/25%.
 - **Skipping a note is not paid for by the next one.** Where the next note is the same pitch, a voice past
   the end of its own note counts only if it carries on from inside it (`voiceOf`).
-- **Timing is a grade of its own** (`timingSummary`, `noteOffset`) and never touches the points.
-- **Ranks**: SS 98 or more with nothing missed and Timing A or better, "Sing accurately" only; S 95, A 85,
+- **Timing** (`timingSummary`, `noteOffset`) counts the notes that were hit, and for nothing the missed ones
+  that were sung in tune but well before or after their place (`driftedNotes`): he rushed a phrase of Little
+  Bunny by 0.45 s, lost the notes and still had an A for Timing. The whole stretch has to fit at one shift.
+- **Weak readings** (`weakPitch`, `weakReading`, `PITCH_WEAK_CONFIDENCE`): low notes and quick words under
+  music narrowly fail the reader. Its best guess goes to the judge, only while somebody is singing. Recorded
+  singers an octave down, quiet, under loud music: Pitch 72 before, 90 after, over eight songs; the music
+  alone stays F (27 at most), and so does a singer a semitone out. `weakHz` in the flight log is that guess.
+- **Ranks**: from the final score: SS 98 or more with nothing missed, "Sing accurately" only; S 95, A 85,
   B 75, C 65, D 50. His good runs give A, B, A, A and B, his deliberately bad one F. He chose this over a
   stricter version. Do not tighten it without asking him.
 - **Mic delay** (`micDelayFor`): what the microphone delivers was sung about 0.12 s earlier on his phone. The

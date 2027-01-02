@@ -94,7 +94,14 @@ the game, and it saves each run's flight log (see "Version label and flight reco
 - Code: the `SPEAKER LEAK` block in `index.html` (`leakClean`, called by `detectPitch`). Everything a song
   plays passes `tapBacking`, so the game knows exactly what left the speaker. It finds how late that
   arrives, learns how this speaker and room colour it, subtracts it, and ignores what is left if it is under
-  a quarter of the music's loudness (`LEAK_GATE`, 12 dB down; log reason `music`).
+  0.4 times the music's loudness (`LEAK_GATE`, 8 dB down; log reason `music`).
+- **A real phone leaves far more behind than the first bench assumed** (Galvin's Android, 2027-01-02, build .3:
+  silent Jingle Bells hit 82 of 97, left-over typically 0.31 of the music). Its speaker turns its own loudness up
+  and down. Since build .4: (a) the copy of the music follows that with one number, fitted over 50 ms
+  (`leakFollow`); never give it more freedom, or it starts to copy voices; (b) tracking is called lost when the
+  copy explains too little, judged only in moments that should be mostly music (`LEAK_DEAF`); (c) once tracking is
+  found, the stretch before it is heard again and notes the music alone had hit are taken back (`leakReview`,
+  `takeBackMusic`). The bench room `android` is fitted to that log.
 - **Rules.** (1) It is not the browser's echo cancelling and must never act like it: it learns slowly, and
   a moment with a loud left-over (somebody singing) hardly counts. Any change here must keep the `steady`
   and `recorded` singers of the bench level with headphones. Tried and removed the same day: forgetting
@@ -108,7 +115,7 @@ the game, and it saves each run's flight log (see "Version label and flight reco
   delay, hint time), `guide`, and per frame `music` (its loudness at the microphone); `flight-report` prints them.
 - **Measure:** `node tools/mic-bench/leak-bench.cjs` (before and after, about a minute; needs ffmpeg),
   `--hard` for awkward cases, `--wav` to make a file for `run.cjs`. Test: `node tests/speaker-leak.cjs`.
-  Pitch out of 100, build 2027-01-02.3 (music as loud as the voice, pretend phone speaker):
+  First version, Pitch out of 100, build 2027-01-02.3 (music as loud as the voice, pretend phone speaker):
 
   | | Headphones | Speaker before | Speaker now |
   | --- | --- | --- | --- |
@@ -123,12 +130,23 @@ the game, and it saves each run's flight log (see "Version label and flight reco
 
   The good singers' "before" figures mean little: the speaker was singing the notes for them.
 - A moment ignored as music must also lose its weak reading (`weakFrequency`), or the judge hears the piano there.
-- **Limits, measured:** the first 1 to 3 seconds of music still count as singing on songs without an intro
-  (up to about 8 notes of a carol, once 11 of Row Your Boat in real Chrome); music 12 dB louder than the voice
-  costs about 12 points and at 18 dB half the score or more is lost (the message shows); speakers across an
-  echoing room leave enough to hit about 60 of 100 notes with nobody singing; with nobody singing a carol also
-  scores if the phone is moved (62) or is a cheap one at full volume (31).
-- **Not checked with a real voice, a real microphone or a phone.** Cost: about 1 ms per reading on a PC.
+- Build 2027-01-02.4 on the bench's `android` phone, Pitch out of 100 (in brackets, build .3):
+
+  | Case | Now | Build .3 |
+  | --- | --- | --- |
+  | Nobody sings: Jingle Bells / Silent Night / Twinkle / Row Your Boat | 10 / 8 / 1 / 6 | 78 / 91 / 39 / 33 |
+  | Nobody sings, phone moved in the middle | 16 | 92 |
+  | Voice as loud as the music: Twinkle recorded / Row Your Boat recorded | 99 / 89 | 98 / 94 |
+  | Voice half as loud as the music: Jingle Bells / Twinkle recorded | 99 / 88 | 100 / 93 |
+  | Voice a quarter as loud as the music: Jingle Bells | 46 | 99 |
+
+  Build .3's figures for the soft voices were flattered: its speaker was singing for them.
+- **Limits, measured:** a voice a quarter as loud as the music loses about half its score (the message shows); desk
+  speakers in an echoing room still give a silent player about 37.
+- **How loud people are, from Galvin's logs:** his voice 0.16 to 0.25, the music 0.009 at the volume he usually plays
+  (15 to 26 times), but 0.055 in the loud silent run (about 3 to 4.6 times). A singer 3 to 6 times softer than he is
+  would then be at 0.5 to 1.5 times the music. That is an estimate: no soft singer has been measured.
+- **Build .4 has not been tried on a phone or with a real voice.** Cost: about 1 ms per reading on a PC.
 
 ## Microphone bench (added 2026-12-22): test the real browser sound path without singing
 
@@ -163,6 +181,14 @@ singer's vocal range and not specific to the song?", "let's add SS". Tests: `tes
 - **Pitch.** `gradeNote` takes a note wherever it fits best from 0.10 s early to 0.20 s
   late. The way in (first 30%, 0.15 s at most) is free. Of the rest: 65% within 35 cents Perfect, 50% within
   65 Great, 35% within 90 Good. "Sing along" is easier: 65/90/120 cents and 60/40/25%.
+- **Short notes are easier** (Galvin, 2027-01-02; `noteGradesFor`): from 0.30 s down to 0.12 s the pitch limits
+  widen by up to a quarter, never past 95 cents, and the part to be held shrinks by up to 40%. His three runs of
+  that day, final score: Chan Mali Chan 83 to 86, Humpty Dumpty 81 to 85, Little Bunny 75 to 78; short notes
+  missed: 32 to 22 of 257 (rule tested alone). The same voice against a wrong tune: a semitone off gains 5 points
+  and stays at 26 to 46 for pitch, three or more off gains 2 at most. Length-weighted points were tried: 1 point, not used. More delay
+  allowance does not help: his measured 129 ms is already at or near the best.
+- **Short bars are drawn over the room there is** (`singBarEnd`, looks only): in those three songs 90 of 153 bars
+  under 0.2 s ended where the singer let go, typically 0.3 s before the next note. The chart is not padded.
 - **Skipping a note is not paid for by the next one.** Where the next note is the same pitch, a voice past
   the end of its own note counts only if it carries on from inside it (`voiceOf`).
 - **Timing** (`timingSummary`, `noteOffset`) counts the notes that were hit, and for nothing the missed ones
@@ -187,6 +213,9 @@ singer's vocal range and not specific to the song?", "let's add SS". Tests: `tes
   chart. 2027-01-02, Quick play: 20 of the 22 recorded songs give 95% or more, If You're Happy 92%, The More We
   Get Together 84% (several voices at once). It checks the chart against the recording, and never makes a
   song "verified": only his listening does.
+  Full songs, same day, with the easier short notes: 143 of 4,587 notes missed. All but 3 of the misses are moments
+  with no single clear voice (harmony, soft or very quick); most are in the choir parts of Chan Mali Chan, Little
+  Bunny and The More We Get Together. Chan Mali Chan's second and third chorus follow the first chorus by Galvin's decision.
 
 ## Sing lanes: the judge and the bird are separate (rule set 2026-12-26, Galvin)
 

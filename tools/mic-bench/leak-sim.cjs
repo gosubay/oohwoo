@@ -41,14 +41,22 @@ const ROOMS = {
   phone: { low: 350, bend: .5, other: .4, otherDelay: .0004, tail: -16, echo: .30 },
   strained: { low: 450, bend: 1.5, other: .6, otherDelay: .0004, tail: -13, echo: .35 }, // a cheap phone at full volume
   desk: { low: 120, bend: .2, other: .9, otherDelay: .0011, tail: -5, echo: .40 },
+  android: { low: 350, bend: 1.5, squash: .7, wobble: .05, other: .4, otherDelay: .0004, tail: -12, echo: .35 }, // fitted to Galvin's phone, 2027-01-02
   plain: { low: 0, bend: 0, other: 1, otherDelay: 0, tail: null, echo: 0 }, // the 2026-12-22 bench: a quiet late copy
 };
-function speakerToMic(channels, roomName, delay, seed) {
-  const room = ROOMS[roomName], rand = random(seed), out = new Float32Array(channels[0].length + RATE);
+function squash(x, strength) { // the phone's own loudness booster: quiet parts up, loud parts down, moment by moment
+  const y = new Float32Array(x.length), up = 1 - Math.exp(-1 / (.003 * RATE)), down = 1 - Math.exp(-1 / (.08 * RATE));
+  let peak = 1e-9, level = 0; for (const v of x) peak = Math.max(peak, Math.abs(v));
+  for (let i = 0; i < x.length; i++) { const v = Math.abs(x[i]) / peak; level += (v - level) * (v > level ? up : down); y[i] = x[i] * (level + .01) ** -strength; }
+  return y;
+}
+function speakerToMic(channels, roomName, delay, seed, change = {}) {
+  const room = { ...ROOMS[roomName], ...change }, rand = random(seed), out = new Float32Array(channels[0].length + RATE);
   const sources = channels.length === 1 ? [[channels[0], 1 + room.other, 0]] : [[channels[1], 1, 0], [channels[0], room.other, room.otherDelay]];
   if (roomName === 'plain' && channels.length === 2) for (const s of sources) s[1] = .5;
   for (const [source, gain, extra] of sources) {
     let x = room.low ? highpass(source, room.low) : source;
+    if (room.squash) x = squash(x, room.squash);
     if (room.bend) {
       let peak = 1e-9; for (const v of x) peak = Math.max(peak, Math.abs(v));
       const k = room.bend / peak; x = x.map(v => (Math.tanh(k * v + .15 * k * k * v * v)) / k);
@@ -59,6 +67,10 @@ function speakerToMic(channels, roomName, delay, seed) {
       const sizes = times.map(t => 10 ** (-3 * t / room.echo) * (rand() < .5 ? -1 : 1)), norm = Math.hypot(...sizes);
       times.forEach((t, i) => taps.push([delay + extra + t, energy * sizes[i] / norm]));
     }
+    if (room.wobble) taps.slice(0, 12).forEach(([t, g], n) => { // held in a hand: the nearest echoes never stand still
+      const whole = Math.floor((t + .0004) * RATE), w = 2 * Math.PI * (.15 + .5 * rand()) / RATE, phase = 6.28 * rand(), size = room.wobble * gain / (1 + n / 3);
+      for (let i = whole; i < out.length && i - whole < x.length; i++) out[i] += size * Math.sin(w * i + phase) * x[i - whole];
+    });
     for (const [t, g] of taps) {
       const whole = Math.floor(t * RATE), part = t * RATE - whole, g0 = g * (1 - part), g1 = g * part;
       for (let i = whole + 1; i < out.length && i - whole - 1 < x.length; i++) out[i] += g0 * (x[i - whole] ?? 0) + g1 * x[i - whole - 1];
@@ -137,7 +149,7 @@ function songSound(song, mode, guide = true) { // the notes, and the exact sampl
 }
 // voice: 'low' | 'high' | 'steady' | 'recorded' | null (nobody sings). music: dB louder (+) or quieter (-) than the voice,
 // or null for headphones. level: the voice's loudness at the microphone (and the yardstick when nobody sings).
-function micSound({ song, mode = 'full', voice = 'low', music = null, level = .06, room = 'phone', delay = .0603, seed = 1, moveAt = null, skipAt = null, noise = .0006, guide = true }) {
+function micSound({ song, mode = 'full', voice = 'low', music = null, level = .06, room = 'phone', delay = .0603, seed = 1, moveAt = null, skipAt = null, noise = room === 'android' ? .005 : .0006, guide = true, change: speaker }) {
   const play = songSound(song, mode, guide), spans = play.notes, length = Math.ceil((play.level.end + 1) * RATE), rand = random(seed + 77);
   const mic = new Float32Array(length);
   for (let i = 0; i < length; i++) mic[i] = noise * rand.normal();
@@ -148,7 +160,7 @@ function micSound({ song, mode = 'full', voice = 'low', music = null, level = .0
     for (let i = 0; i < length; i++) mic[i] += gain * (sung[i] ?? 0);
   }
   if (music !== null) {
-    const leak = speakerToMic(play.played, room, delay, seed + 5), gain = level * 10 ** (music / 20) / rmsOf(leak, spans);
+    const leak = speakerToMic(play.played, room, delay, seed + 5, speaker), gain = level * 10 ** (music / 20) / rmsOf(leak, spans);
     // moveAt: from this second the phone is held another way. skipAt: here the sound hiccups by 10 ms.
     const moved = moveAt === null ? null : speakerToMic(play.played, 'strained', delay + .0007, seed + 6), change = (moveAt ?? 0) * RATE;
     const gain2 = moved && gain * rmsOf(leak, spans) / rmsOf(moved, spans);

@@ -497,7 +497,7 @@
       <!-- Vocal range indicator + setup link -->
       <div style="font-size:13px;color:rgba(255,255,255,0.55);margin-top:16px;text-align:center;line-height:2;">
         🎤 Voice: <span id="rangeDisplay" style="color:#90EE90;font-weight:bold;">not set</span><br>
-        <span id="btnSetupVoice" style="color:#52b788;cursor:pointer;pointer-events:all;text-decoration:underline;font-size:12px;">🔧 Set up my voice</span>
+        <span id="btnSetupVoice" style="color:#52b788;cursor:pointer;pointer-events:all;text-decoration:underline;font-size:12px;">🔧 Check my voice</span>
       </div>
       <!-- Mic toggle -->
       <div style="margin-top:10px;">
@@ -564,8 +564,8 @@
       <div style="max-width:320px;font-size:12px;pointer-events:all;">
         <label for="scoringMode">Scoring lab · temporary</label>
         <select id="scoringMode" style="width:100%;padding:7px;border-radius:8px;background:#173d30;color:white;border:1px solid #52b788;">
-          <option value="strict">Sing accurately · original</option>
-          <option value="relaxed">Sing along · forgiving</option>
+          <option value="strict">Sing accurately</option>
+          <option value="relaxed">Sing along · easier</option>
           <option value="coins">Catch coins · arcade</option>
           <option value="hybrid">Catch coins + pitch bonus</option>
         </select>
@@ -577,10 +577,10 @@
         <div id="comfortMessage" style="max-width:320px;margin:8px auto;"></div>
         <button id="btnTooHigh" class="btn secondary" style="padding:6px 12px;font-size:13px;">Too high ↓</button>
         <button id="btnTooLow" class="btn secondary" style="padding:6px 12px;font-size:13px;">Too low ↑</button>
-        <button id="btnResetComfort" class="btn secondary" style="padding:6px 12px;font-size:13px;">Reset comfort</button><br>
+        <button id="btnResetComfort" class="btn secondary" style="padding:6px 12px;font-size:13px;">Check my voice</button><br>
         <label><input type="checkbox" id="guideEnabled" checked> Hear my guide melody</label>
-        <label style="margin-left:8px;">Voice
-          <select id="guideVoice" aria-label="Guide melody voice range" style="padding:5px;border-radius:8px;background:#173d30;color:white;border:1px solid #52b788;">
+        <label style="margin-left:8px;">My voice
+          <select id="guideVoice" aria-label="Your voice, the same for every song" style="padding:5px;border-radius:8px;background:#173d30;color:white;border:1px solid #52b788;">
             <option value="Low">Low</option><option value="Medium">Medium</option><option value="High">High</option>
           </select>
         </label>
@@ -621,17 +621,17 @@
     <div class="screen hidden" id="screenCalibrate" style="background:none;justify-content:space-between;padding:0;">
 
       <div id="calPhase0Ui" style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:25px;background:rgba(0,0,0,.7);">
-        <h2>Find your comfortable notes</h2>
-        <p style="text-align:center;line-height:1.5;">Listen, then match each played note in the same octave.<br>Three 2-second steps: 6 seconds total. Nearby tuning is fine.</p>
-        <p>Choose notes that feel easy to sing</p>
+        <h2>Voice check</h2>
+        <p style="text-align:center;line-height:1.5;">You do this once. Three beeps, then three notes: listen to each one and sing it back. About 8 seconds.</p>
+        <p>My voice is</p>
         <div style="display:flex;gap:8px;">
           <button class="cal-range-btn" data-range="Low">Low</button>
-          <button class="cal-range-btn" data-range="Medium">Middle</button>
+          <button class="cal-range-btn" data-range="Medium">Medium</button>
           <button class="cal-range-btn" data-range="High">High</button>
         </div>
         <div style="display:flex;gap:8px;margin-top:10px;"><button class="btn secondary" id="calTooHigh" style="padding:8px 12px;font-size:14px;">Notes too high ↓</button><button class="btn secondary" id="calTooLow" style="padding:8px 12px;font-size:14px;">Notes too low ↑</button></div>
-        <p id="calSetupStatus" style="text-align:center;">Use headphones so we hear your voice clearly.</p>
-        <button class="btn" id="btnFineTune">Start 6-second check</button>
+        <p id="calSetupStatus" style="text-align:center;">Hold the phone the way you will sing. Turn the sound up.</p>
+        <button class="btn" id="btnFineTune">Start</button>
       </div>
       <div id="calPhase1Ui" style="position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;padding:25px;background:rgba(0,0,0,.7);text-align:center;">
         <h2 id="calDRMInstruction">Match the played note</h2><p id="calDRMStatus"></p>
@@ -3006,6 +3006,9 @@ function updatePitchFeedback(freq, keyActive = false, touchActive = false) {
   }
 }
 
+// The lowest of the three notes played in the voice check, for each kind of voice.
+const CAL_RANGE_FREQS = { Low: 110, Medium: 146.8324, High: 261.6256 }; // A2, D3, C4
+const CAL_STEPS = [0,4,9]; // Preserve the nine-semitone Twinkle span.
 // Preferences are measured comfort, not a diagnosis or an extreme vocal range.
 let comfort = null;
 try {
@@ -3029,8 +3032,13 @@ function songKeyBounds(songKey) {
   return part.keyBounds;
 }
 function defaultSongShift(songKey) {
-  const {low, high, step} = songKeyBounds(songKey);
-  if (!comfort) return guideVoice === 'High' ? 12 : guideVoice === 'Medium' ? 0 : -12;
+  const {low, high, step, min, max} = songKeyBounds(songKey);
+  // Voice is the singer's range, the same for every song; the octave is then picked song by song
+  // (Galvin, 2027-01-02). Without the voice check a song keeps its own key and only moves by octaves.
+  if (!comfort) {
+    const octaves = Math.round((2 * midiOf(CAL_RANGE_FREQS[guideVoice]) + CAL_STEPS[2] - low - high) / 24);
+    return 12 * Math.max(Math.ceil(min / 12), Math.min(Math.floor(max / 12), octaves));
+  }
   return step * Math.round((comfort.low + comfort.high - low - high) / (2 * step));
 }
 function songShift(songKey) {
@@ -3078,7 +3086,7 @@ function updateComfortUI() {
   document.getElementById('btnModeQuick').disabled = false;
   const options = songKeyOptions(key);
   const range = freqToNoteName(options.minHz)+'-'+freqToNoteName(options.maxHz);
-  const hint = options.outsideComfort ? 'Some notes fall outside your setup. Try a different key or sing in a comfortable octave.' :
+  const hint = options.outsideComfort ? 'Some notes fall outside your setup. Sing them in whichever octave is comfortable.' :
     songPlay(key).semitoneKeys ? 'Adjust the key if needed.' : 'Arrows change your singing octave.';
   updatePlayModeUI(key);
   document.getElementById('comfortMessage').textContent = options.playable ?
@@ -3092,12 +3100,84 @@ function updateComfortUI() {
 }
 
 // ============================================================
+// MIC DELAY (added 2027-01-02). A phone hands over the voice a moment after it was sung: 0.12 s on
+// Galvin's, measured from the music its microphone picked up. The voice check plays three beeps and
+// times how long they take to come back. It cannot with headphones on, or if the room is too loud:
+// then the last measured delay stays, or the usual one.
+// ============================================================
+const MIC_DELAY_DEFAULT = 0.12, MIC_DELAY_MAX = 0.40;
+const DELAY_BEEPS = [0.30, 0.85, 1.40], DELAY_BEEP_HZ = 2000, DELAY_BEEP_SECONDS = 0.05, DELAY_LISTEN_SECONDS = 1.95;
+let micDelay = null;
+try {
+  const saved = localStorage.getItem('oohwoo_mic_delay_v1');
+  if (saved !== null && saved !== '' && Number(saved) >= 0 && Number(saved) <= MIC_DELAY_MAX) micDelay = Number(saved);
+} catch (_) {}
+// The comparison flights keep the clock they were tuned with.
+function micDelayFor() { return comparison ? 0 : micDelay ?? MIC_DELAY_DEFAULT; }
+// How much of one frequency there is in a short stretch of sound (Goertzel).
+function tonePower(samples, from, count, hz, rate) {
+  const k = 2 * Math.cos(2 * Math.PI * hz / rate);
+  let s1 = 0, s2 = 0;
+  for (let i = from; i < from + count; i++) { const s = samples[i] + k * s1 - s2; s2 = s1; s1 = s; }
+  return (s1 * s1 + s2 * s2 - k * s1 * s2) / (count * count);
+}
+// heard: [time, power of the beep's pitch], in time order. Returns seconds, or null if it is not sure.
+function readMicDelay(heard, beeps = DELAY_BEEPS) {
+  if (heard.length < 20) return null;
+  const quiet = heard.map(h => h[1]).sort((a, b) => a - b)[heard.length >> 1], found = [];
+  for (const beep of beeps) {
+    const near = heard.filter(([t]) => t >= beep - 0.02 && t <= beep + MIC_DELAY_MAX + DELAY_BEEP_SECONDS);
+    const peak = Math.max(0, ...near.map(h => h[1]));
+    if (peak < 1e-8 || peak < quiet * 30) continue;
+    found.push(Math.max(0, near.find(h => h[1] >= peak * 0.25)[0] - beep));
+  }
+  if (found.length < 2) return null;
+  found.sort((a, b) => a - b);
+  const middle = found.length === 2 ? (found[0] + found[1]) / 2 : found[1];
+  const agree = found.filter(d => Math.abs(d - middle) <= 0.03);
+  return agree.length >= 2 && middle <= MIC_DELAY_MAX ? middle : null;
+}
+// Plays the beeps the way a song is played, and listens the way the judge listens.
+async function measureMicDelay(stillWanted = () => true) {
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context || !analyser || !audioCtx) return null;
+  const ctx = new Context(), clock = newAudibleClock(ctx), heard = [];
+  try {
+    if (ctx.state === 'suspended') await ctx.resume();
+    const start = ctx.currentTime;
+    for (const at of DELAY_BEEPS) {
+      const osc = ctx.createOscillator(), gain = ctx.createGain(), when = start + at;
+      osc.frequency.value = DELAY_BEEP_HZ;
+      gain.gain.setValueAtTime(0, when);
+      gain.gain.linearRampToValueAtTime(0.4, when + 0.003);
+      gain.gain.setValueAtTime(0.4, when + DELAY_BEEP_SECONDS - 0.01);
+      gain.gain.linearRampToValueAtTime(0, when + DELAY_BEEP_SECONDS);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(when); osc.stop(when + DELAY_BEEP_SECONDS);
+    }
+    const began = performance.now();
+    let last = 0;
+    while (performance.now() - began < DELAY_LISTEN_SECONDS * 1000) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+      if (!stillWanted() || !analyser || !audioCtx) return null;
+      const rate = audioCtx.sampleRate, block = Math.round(rate * 0.005), sound = new Float32Array(analyser.fftSize);
+      const t = audibleTimeOf(ctx, clock) - start;
+      analyser.getFloatTimeDomainData(sound);
+      // Only what is new since the last look, newest block last.
+      for (let back = Math.min(Math.floor(sound.length / block), Math.ceil((t - last) / 0.005)); back > 0; back--)
+        heard.push([t - (back - 1) * 0.005, tonePower(sound, sound.length - back * block, block, DELAY_BEEP_HZ, rate)]);
+      last = t;
+    }
+    return readMicDelay(heard);
+  } catch (error) { console.warn('[mic-delay]', error); return null; }
+  finally { ctx.close?.().catch?.(() => {}); }
+}
+
+// ============================================================
 // GUIDED SETUP — match three played pitches, 2 seconds each (6 seconds total).
 // ============================================================
 const COMFORT_STEP_SECONDS = 2;
 const COMFORT_TOTAL_SECONDS = COMFORT_STEP_SECONDS * 3;
-const CAL_RANGE_FREQS = { Low: 110, Medium: 220, High: 440 }; // A2, A3, A4
-const CAL_STEPS = [0,4,9]; // Preserve the nine-semitone Twinkle span.
 let calBaseMidi = 45, calPlayedStep = -1, calMatchedSeconds = [0,0,0], calMatchHold = 0;
 let calPhase = 0, calRangeChoice = 'Low', calAnimId = null;
 let calBirdY = 400, calBirdAngle = 0, isCalibrating = false, calBirdOsc = null;
@@ -3149,7 +3229,7 @@ function startCalibration() {
   calBaseMidi = comfort?.matched ? comfort.low : midiOf(CAL_RANGE_FREQS[calRangeChoice]);
   updateCalRangeSelection();
   calPlayedStep = -1; calMatchedSeconds = [0,0,0]; calMatchHold = 0;
-  document.getElementById('calSetupStatus').textContent = 'Use headphones. Match the note you hear; adjust if it feels too high or low.';
+  document.getElementById('calSetupStatus').textContent = 'Hold the phone the way you will sing. Turn the sound up.';
   calPhase = 0; calElapsed = 0; calSamples = [[], [], []];
   calLastMidi = null; calSteady = 0; calEchoPlayed = false; isCalibrating = true;
   document.getElementById('calPhase0Ui').style.display = 'flex';
@@ -3165,6 +3245,7 @@ function startCalibration() {
   });
 }
 async function startCalPhase1() {
+  if (calPhase !== 0) return;
   const setupId = comfortSetupId;
   micEnabled = true;
   const ready = await initMic();
@@ -3172,11 +3253,23 @@ async function startCalPhase1() {
   if (!ready) {
     document.getElementById('calSetupStatus').textContent = 'Microphone unavailable. Allow access, retry, or skip.'; return;
   }
+  calPhase = .5; // listening to the beeps: no second start
+  document.getElementById('calPhase0Ui').style.display = 'none';
+  document.getElementById('calPhase1Ui').style.display = 'flex';
+  document.getElementById('calDRMInstruction').textContent = 'Shh, three beeps first';
+  document.getElementById('calDRMStatus').textContent = 'Checking how fast this phone hears';
+  document.getElementById('calNote').textContent = 'Stay quiet for 2 seconds';
+  document.getElementById('calRingLabel').textContent = '';
+  const delay = await measureMicDelay(() => isCalibrating && setupId === comfortSetupId);
+  if (!isCalibrating || setupId !== comfortSetupId) return;
+  console.log(`[mic-delay] ${delay === null ? 'not heard, kept ' + (micDelay ?? MIC_DELAY_DEFAULT) : delay.toFixed(3)} s`);
+  if (delay !== null) {
+    micDelay = Math.round(delay * 1000) / 1000;
+    localStorage.setItem('oohwoo_mic_delay_v1', String(micDelay));
+  }
   calPhase = 1; calElapsed = 0; calSamples = [[], [], []]; calCaptureTime = null;
   calPlayedStep = -1; calMatchedSeconds = [0,0,0]; calMatchHold = 0;
   calLastMidi = null; calSteady = 0; calEchoPlayed = false;
-  document.getElementById('calPhase0Ui').style.display = 'none';
-  document.getElementById('calPhase1Ui').style.display = 'flex';
 }
 function median(values) { const a=values.slice().sort((a,b)=>a-b); return a[Math.floor(a.length/2)]; }
 function runDRMFrame(dt) {
@@ -3238,6 +3331,7 @@ function finishCalibration() {
   localStorage.setItem('oohwoo_comfort_v1',JSON.stringify(comfort));
   localStorage.setItem('oohwoo_minFreq',playerMinFreq); localStorage.setItem('oohwoo_maxFreq',playerMaxFreq);
   songPreferences={}; localStorage.setItem('oohwoo_song_keys_v1','{}');
+  localStorage.setItem('oohwoo_voice_check_v1','done');
   stopComfortSetup(); state = 'select'; updateRangeDisplay(); showScreen('select'); renderCarousel();
   updateComfortUI(); startMicTester(); requestAnimationFrame(drawSelectBg);
 }
@@ -3370,8 +3464,8 @@ let score = 0;
 let combo = 0;
 
 const SCORING_MODES = {
-  strict: {name:'Sing accurately', help:'Match pitch, start on time and hold the note. Points arrive at the note’s end.'},
-  relaxed: {name:'Sing along', help:'Match the pitch for part of the note. No start-time penalty; wider tuning tolerance.'},
+  strict: {name:'Sing accurately', help:'Sing the right note and hold it. Pitch decides your grade, up to SS. Timing has a grade of its own.'},
+  relaxed: {name:'Sing along', help:'Easier: near enough counts, and a short hold will do. The top grade here is S.'},
   coins: {name:'Catch coins', help:'Touch a gold coin with the bird: 1 point. Your sung accuracy is not graded.'},
   hybrid: {name:'Coins + pitch', help:'Touch a coin: 0.8 points, or 1 point with matching pitch. Both build combo.'},
 };
@@ -3462,9 +3556,9 @@ let perfectTimeout = null;
 let paused = false;
 
 const NOTE_GRADES = [
-  {name:'Perfect', cents:35, timing:0.100, coverage:0.80, weight:1, color:'#ffe66d'},
-  {name:'Great', cents:65, timing:0.180, coverage:0.60, weight:0.8, color:'#80efb0'},
-  {name:'Good', cents:90, timing:0.250, coverage:0.35, weight:0.5, color:'#8edcff'},
+  {name:'Perfect', cents:35, coverage:0.65, weight:1, color:'#ffe66d'},
+  {name:'Great', cents:65, coverage:0.50, weight:0.8, color:'#80efb0'},
+  {name:'Good', cents:90, coverage:0.35, weight:0.5, color:'#8edcff'},
 ];
 let noteJudgements = [], judgementCounts = {}, bestCombo = 0;
 let judgementFeedback = [], judgementLastTime = null, fallbackJudgementUsed = false;
@@ -3551,25 +3645,20 @@ function updateSingLive(time, midi, observed) {
   }
   if (active && time >= active.note.t)
     (active.sing ??= {held:0, voiced:0, sum:0}).grade = gradeNote(active, scoringMode === 'relaxed');
-  singTrace.push({t:time, ratio:live.ratio, inTune:live.inTune, on:Boolean(active)});
+  singTrace.push({t:time, ratio:live.ratio, inTune:live.inTune, on:Boolean(active), delay:micDelayFor()});
   while (singTrace.length > 1 && time - singTrace[0].t > SING_TRACE_SECONDS) singTrace.shift();
 }
 // Why a note fell short of Perfect, in two words.
 function singWhy(entry, result) {
+  const sing = entry.sing, grades = noteGrades(scoringMode === 'relaxed');
   if (result.name === 'Perfect') return '';
-  const sing = entry.sing, strict = scoringMode !== 'relaxed', grades = noteGrades(!strict);
-  if (!sing || sing.voiced < 0.02) return 'no voice';
-  const side = sing.sum / sing.voiced < 0 ? 'low' : 'high';
-  if (result.name === 'Miss') {
-    if (!(result.medianError <= grades[2].cents + 1e-7)) return 'too ' + side;
-    if (strict && !(result.timingError <= grades[2].timing + 1e-9)) return 'late';
-    return 'too short';
-  }
+  if (result.name === 'Miss' && (!sing || sing.voiced < 0.02)) return 'no voice';
+  const side = sing && sing.sum / sing.voiced < 0 ? 'low' : 'high';
+  if (result.name === 'Miss') return Number.isFinite(result.medianError) && result.medianError > grades[2].cents + 1e-7 ? 'too ' + side : 'too short';
   const up = grades[grades.findIndex(grade => grade.name === result.name) - 1];
   if (!up) return '';
-  if (result.medianError > up.cents + 1e-7) return 'a bit ' + side;
-  if (strict && result.timingError > up.timing + 1e-9) return 'a bit late';
-  return 'hold longer';
+  if (result.offset > 0.1 + 1e-9) return 'a bit late';
+  return result.medianError > up.cents + 1e-7 ? 'a bit ' + side : 'hold longer';
 }
 function singResolved(entry) {
   const feedback = judgementFeedback[judgementFeedback.length - 1], why = singWhy(entry, entry.result);
@@ -3633,7 +3722,8 @@ function drawSingView() {
     singBar(x, y - 12, width, 24);
     ctx.fillStyle = result ? (result.name === 'Miss' ? 'rgba(122,48,48,.85)' : 'rgba(40,74,64,.92)') : started ? '#31594d' : '#3f8f79';
     ctx.fill();
-    const share = Math.min(1, (entry.sing?.held || 0) / Math.max(0.001, end - note.t));
+    // Once graded, a note sung late shows what it was given, not only what fell inside its own bar.
+    const share = Math.min(1, Math.max((entry.sing?.held || 0) / Math.max(0.001, end - note.t), result?.coverage || 0));
     if (share > 0) {
       singBar(x, y - 12, Math.max(10, width * share), 24);
       ctx.fillStyle = grade && grade.name !== 'Miss' ? grade.color : '#d5e6df'; ctx.fill();
@@ -3663,8 +3753,11 @@ function drawSingView() {
     }
     previous = point;
   }
-  if (previous && previous.ratio !== null && gameTime - previous.t <= 0.08) {
+  const heardAt = gameTime - (previous?.delay ?? 0); // the trace lies where the voice was sung, the dot says "now"
+  if (previous && previous.ratio !== null && heardAt - previous.t <= 0.08) {
     const y = singY(previous.ratio);
+    ctx.strokeStyle = live.inTune ? '#8dffa0' : live.entry ? '#ff9d9d' : 'rgba(255,255,255,.75)';
+    ctx.beginPath(); ctx.moveTo(xAt(previous.t), y); ctx.lineTo(SING_NOW_X, y); ctx.stroke();
     ctx.fillStyle = '#ffffff'; ctx.lineWidth = 4;
     ctx.strokeStyle = live.inTune ? '#8dffa0' : live.entry ? '#ffb199' : '#ffffff';
     ctx.beginPath(); ctx.arc(SING_NOW_X, y, 8, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
@@ -3879,50 +3972,75 @@ const RELAXED_GRADES = [
 ];
 function noteGrades(relaxed = false) { return relaxed ? RELAXED_GRADES : NOTE_GRADES; }
 
-// Samples are time intervals, so coverage and median are independent of render FPS.
-function gradeNote(entry, relaxed = false) {
+// PITCH FIRST (Galvin, 2027-01-02: "in karaoke the main thing is more of the pitch and less of the
+// timing"). A note is graded on pitch alone, wherever it fits best from SING_EARLY_SECONDS before its
+// place in the song to SING_LATE_SECONDS after. How far it had to move is the note's offset, which
+// only feeds the separate Timing grade. The way into a note (the first 30%, 0.15 s at most) is free:
+// it is a consonant or a slide. Numbers measured on his own six runs: see CLAUDE.md, Scoring.
+const SING_EARLY_SECONDS = 0.10, SING_LATE_SECONDS = 0.20;
+const NOTE_ONSET_SHARE = 0.30, NOTE_ONSET_SECONDS = 0.15;
+const SING_OFFSETS = [0]; // nearest to the beat first, so a note is never called later than it was
+for (let step = 1; step <= 10; step++) {
+  if (step * 0.02 <= SING_EARLY_SECONDS + 1e-9) SING_OFFSETS.push(-step * 0.02);
+  if (step * 0.02 <= SING_LATE_SECONDS + 1e-9) SING_OFFSETS.push(step * 0.02);
+}
+// The comparison flights keep the fixed windows they were compared with.
+function lateSeconds() { return comparison ? 0 : SING_LATE_SECONDS; }
+// Where the next note is the same pitch, a late voice counts past the end of its own note only if it
+// carries on from inside it. Otherwise somebody who skips a note is paid for it by singing the next.
+// A note shorter than the lateness allowed may be late altogether, so it is let off.
+const SING_OWN_SECONDS = 0.04;
+function voiceOf(entry) {
   const {note, end, samples} = entry;
-  const duration = Math.max(0.001, end - note.t);
-  const voiced = samples.filter(s => s.error !== null && s.b > note.t && s.a < end)
-    .map(s => ({error:s.error, seconds:Math.max(0, Math.min(s.b,end)-Math.max(s.a,note.t))}));
-  const voicedSeconds = voiced.reduce((sum,s) => sum+s.seconds,0);
-  let medianError = Infinity, accumulated = 0;
-  for (const s of voiced.sort((a,b) => a.error-b.error)) {
-    accumulated += s.seconds;
-    if (accumulated >= voicedSeconds/2) { medianError=s.error; break; }
-  }
-  const stableSeconds = Math.min(0.060, duration * 0.30);
-  let runStart = null, runEnd = null, arrival = null;
+  const next = noteJudgements[noteJudgements.indexOf(entry) + 1]?.note;
+  if (next?.midi !== note.midi || end - note.t <= SING_LATE_SECONDS + 1e-9) return samples.filter(s => s.error !== null);
+  let own = 0, until = -Infinity; // until: how far the voice has run without a break
   for (const s of samples) {
-    if (s.error !== null && s.error <= 90) {
-      if (runEnd === null || s.a-runEnd > 0.00001) runStart=s.a;
-      runEnd=s.b;
-      if (arrival === null && runEnd > note.t && runEnd-runStart + 1e-9 >= stableSeconds) arrival=Math.max(note.t,runStart);
-    } else { runStart=null; runEnd=null; }
+    if (s.error === null) continue;
+    own += Math.max(0, Math.min(end, s.b) - Math.max(note.t, s.a));
+    if (s.a < end || s.a - until <= MAX_OBSERVATION_GAP + 1e-9) until = s.b; else break;
   }
-  const timingError = arrival === null ? Infinity : Math.abs(arrival-note.t);
-  for (const grade of noteGrades(relaxed)) {
-    let correct = 0, allowance = duration*0.15;
-    for (let i=0; i<samples.length; i++) {
-      const s=samples[i], seconds=Math.max(0,Math.min(end,s.b)-Math.max(note.t,s.a));
-      if (s.error !== null && s.error <= grade.cents) correct+=seconds;
-      // Bridge only silence bounded by correct voice, never an incorrect pitch.
-      if (s.error === null && !s.unobserved && i>0 && samples[i-1].b > note.t &&
-          samples[i-1].error !== null && samples[i-1].error <= grade.cents) {
-        let j=i, gap=0;
-        while (j<samples.length && samples[j].error === null && !samples[j].unobserved) {
-          gap+=Math.max(0,Math.min(end,samples[j].b)-Math.max(note.t,samples[j].a)); j++;
-        }
-        if (j<samples.length && samples[j].error<=grade.cents && samples[j].error!==null &&
-            samples[j].a-s.a<=0.080+1e-9) {
-          const credit=Math.min(gap,allowance); correct+=credit; allowance-=credit;
-        }
-      }
+  return samples.filter(s => s.error !== null && (s.a < end || (own >= SING_OWN_SECONDS && s.b <= until + 1e-9)));
+}
+function gradeNote(entry, relaxed = false) {
+  const {note, end} = entry, samples = voiceOf(entry), grades = noteGrades(relaxed);
+  const duration = Math.max(0.001, end - note.t);
+  const onset = Math.min(NOTE_ONSET_SECONDS, duration * NOTE_ONSET_SHARE), sung = duration - onset;
+  let best = null;
+  for (const offset of comparison ? [0] : SING_OFFSETS) {
+    const from = note.t + onset + offset, to = end + offset, held = [0, 0, 0];
+    for (const s of samples) {
+      const seconds = Math.min(to, s.b) - Math.max(from, s.a);
+      if (seconds > 0) for (let i = 0; i < 3; i++) if (s.error <= grades[i].cents + 1e-7) held[i] += seconds;
     }
-    if (medianError <= grade.cents+1e-7 && (relaxed || timingError <= grade.timing+1e-9) &&
-        correct/duration + 1e-9 >= grade.coverage) return {...grade,coverage:correct/duration,timingError,medianError};
+    const level = grades.findIndex((grade, i) => held[i] / sung + 1e-9 >= grade.coverage);
+    if (level >= 0 && (!best || level < best.level)) best = {level, offset, coverage:held[level] / sung};
+    if (level === 0) break;
   }
-  return {name:'Miss',weight:0,color:'#ff9393',timingError,medianError,coverage:0};
+  // The middle of the pitch errors, for the reason shown beside the grade.
+  const at = best?.offset ?? 0;
+  const voiced = samples.map(s => ({error:s.error, seconds:Math.min(end + at, s.b) - Math.max(note.t + onset + at, s.a)}))
+    .filter(s => s.seconds > 0).sort((a, b) => a.error - b.error);
+  const half = voiced.reduce((sum, s) => sum + s.seconds, 0) / 2;
+  let medianError = Infinity, counted = 0;
+  for (const s of voiced) { counted += s.seconds; if (counted >= half) { medianError = s.error; break; } }
+  if (!best) return {name:'Miss', weight:0, color:'#ff9393', offset:null, medianError, coverage:0};
+  return {...grades[best.level], offset:best.offset, medianError, coverage:Math.min(1, best.coverage)};
+}
+
+// How far off the beat a sung note was: the smallest shift at which (nearly) as much of the voice lines
+// up with the note as at any other. Only the Timing grade asks, and here the way in counts too.
+function noteOffset(entry) {
+  const {note, end, result} = entry, samples = voiceOf(entry), duration = Math.max(0.001, end - note.t);
+  const fits = SING_OFFSETS.map(offset => {
+    const from = note.t + offset, to = end + offset;
+    let held = 0;
+    for (const s of samples) if (s.error <= result.cents + 1e-7)
+      held += Math.max(0, Math.min(to, s.b) - Math.max(from, s.a));
+    return held / duration;
+  });
+  const most = Math.max(...fits);
+  return SING_OFFSETS[fits.findIndex(fit => fit >= most - 0.05)];
 }
 
 function isArcadeComparison() {
@@ -4284,32 +4402,54 @@ function updateNoteJudgements(time, midi, fallback=false, observed=true) {
   }
   const targetMidi=entry => (Number.isFinite(entry.note.midi) ? entry.note.midi :
     songTonicMidi(currentSong)+melodySemitones(entry.note.ratio))+songShift(currentSong);
+  const relaxed=scoringMode==='relaxed';
   const overlapping=noteJudgements.filter(e => !e.resolved && time>=e.note.t && time<=e.end);
   const owner=Number.isFinite(midi) ? overlapping.reduce((best,e) =>
     !best || Math.abs(midi-targetMidi(e))<Math.abs(midi-targetMidi(best)) ? e : best,null) : null;
   for (const entry of noteJudgements) {
-    if (entry.resolved) continue;
-    const a=Math.max(previous,entry.note.t-0.250), b=Math.min(time,entry.end);
+    if (entry.note.t-SING_EARLY_SECONDS>time) break;
+    // A note already graded still listens to the end of its window: the Timing grade wants all of it.
+    const a=Math.max(previous,entry.note.t-SING_EARLY_SECONDS), b=Math.min(time,entry.end+lateSeconds());
     if (b>a) {
       const target=targetMidi(entry);
-      const competing=owner && owner!==entry && b>entry.note.t &&
+      const competing=owner && owner!==entry && b>entry.note.t && time<=entry.end &&
         Math.abs(targetMidi(owner)-target)>0.001;
       const error=competing ? Infinity : Number.isFinite(midi) ? Math.abs(midi-target)*100 : null;
       entry.samples.push({a,b,unobserved:!observed,error});
-      if (singLive) singHeard(entry,a,b,error,Number.isFinite(midi) ? (midi-target)*100 : null);
+      if (singLive && !entry.resolved) singHeard(entry,a,b,error,Number.isFinite(midi) ? (midi-target)*100 : null);
     }
-    if (time>=entry.end) resolveNoteJudgement(entry);
+  }
+  // A Perfect note is settled as it ends. Anything less waits a moment, in case the voice is only late.
+  // Always in song order, or a combo could be broken by a note that came first.
+  for (const entry of noteJudgements) {
+    if (entry.resolved) continue;
+    if (time<entry.end || (time<entry.end+lateSeconds()-1e-9 && gradeNote(entry,relaxed).name!=='Perfect')) break;
+    resolveNoteJudgement(entry);
   }
   if (singLive) updateSingLive(time,midi,observed);
   judgementLastTime=Math.max(previous,time);
 }
 
+// SS (Galvin, 2027-01-02): near-perfect pitch, nothing missed, and the timing to match. Only the
+// accurate judge gives it, so an SS always means the same thing.
+const SS_PERFORMANCE = 98;
+function performanceRank(points) { return points>=95?'S':points>=85?'A':points>=75?'B':points>=65?'C':points>=50?'D':'F'; }
+// Timing: of the notes that were sung, how close to the beat they were. Never part of the points.
+const TIMING_STEPS = [[0.08, 1], [0.14, 0.8], [Infinity, 0.5]];
+function timingSummary() {
+  const sung=noteJudgements.filter(e => Number.isFinite(e.result?.offset)).map(noteOffset);
+  if (!sung.length || sung.length < noteJudgements.length * 0.3) return null; // too little sung to say
+  const points=100*sung.reduce((sum,o) => sum+TIMING_STEPS.find(([limit]) => Math.abs(o)<=limit+1e-9)[1],0)/sung.length;
+  const late=sung.filter(o => o>0.08+1e-9).length, early=sung.filter(o => o<-0.08-1e-9).length;
+  return {points, rank:performanceRank(points), late, early, side:late>early ? 'late' : early>late ? 'early' : ''};
+}
 function performanceSummary() {
   const total=noteJudgements.length;
   const hits=(judgementCounts.Perfect||0)+(judgementCounts.Great||0)+(judgementCounts.Good||0);
   const performance=total ? 100*((judgementCounts.Perfect||0)+0.8*(judgementCounts.Great||0)+0.5*(judgementCounts.Good||0))/total : 0;
-  const rank=performance>=95?'S':performance>=85?'A':performance>=75?'B':performance>=65?'C':performance>=50?'D':'F';
-  return {total,hits,performance,rank};
+  const timing=usesCoinScoring() || comparison ? null : timingSummary();
+  const superb=scoringMode==='strict' && total>0 && hits===total && performance>=SS_PERFORMANCE && timing?.points>=85;
+  return {total,hits,performance,timing,rank:superb ? 'SS' : performanceRank(performance)};
 }
 
 function drawJudgementFeedback() {
@@ -4661,7 +4801,7 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2027-01-02.1';
+const GAME_BUILD = '2027-01-02.2';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.
@@ -4678,7 +4818,8 @@ function startFlightLog() {
   flightLog = { build: GAME_BUILD, startedAt: new Date().toISOString(), song: currentSong, part: play.label,
     keyShift: songShift(currentSong), tonicMidi: play.tonicMidi, laneWindow: laneWindow(), scoring: scoringMode,
     view: singViewOn() ? 'lanes' : 'classic', singBird, singMoves, singHover,
-    micEnabled, micReady, mic: micTiming, userAgent: navigator.userAgent,
+    micDelayMs: Math.round(micDelayFor() * 1000), micDelayMeasured: micDelay !== null, voice: guideVoice,
+    comfort: comfort ? [comfort.low, comfort.high] : null, micEnabled, micReady, mic: micTiming, userAgent: navigator.userAgent,
     screen: [window.innerWidth, window.innerHeight, window.devicePixelRatio || 1],
     columns: FLIGHT_LOG_COLUMNS, readerCodes: FLIGHT_READER_CODES, inputCodes: FLIGHT_INPUT_CODES,
     notes: pipeSchedule.map(n => [n.t, n.end ?? null, n.midi ?? null, n.ratio, n.lyric]), frames: [] };
@@ -4711,6 +4852,10 @@ function finishFlightLog(endedBy) {
   if (endedBy === 'song-complete' && noteJudgements.length === log.notes.length &&
       noteJudgements.every(entry => entry.resolved && entry.result?.name)) {
     log.noteGrades = noteJudgements.map(entry => entry.result.name);
+    log.noteOffsets = noteJudgements.map(entry => Number.isFinite(entry.result.offset) ? noteOffset(entry) : null);
+    const summary = performanceSummary();
+    Object.assign(log, {rank:summary.rank, pitchPoints:+summary.performance.toFixed(1),
+      timingRank:summary.timing?.rank ?? null, timingPoints:summary.timing ? +summary.timing.points.toFixed(1) : null});
   }
   lastFlightLog = log;
   flightLogSaved = '';
@@ -5544,7 +5689,8 @@ function songComplete() {
   if (comparison) return completeComparison();
   const report=performanceSummary();
   document.getElementById('performanceReport').innerHTML=`<strong style="font-size:42px;color:#ffe66d">${report.rank}</strong><br>`+
-    `${songPlay(currentSong).label} · ${SCORING_MODES[scoringMode].name}<br>Performance ${report.performance.toFixed(1)}%<br>${usesCoinScoring() ? 'Coins caught' : 'Notes hit'} ${report.hits}/${report.total} (${report.total ? (100*report.hits/report.total).toFixed(1) : '0.0'}%)<br>`+
+    (report.timing ? `Timing <strong style="color:#8edcff">${report.timing.rank}</strong>${report.timing.side && report.timing.points<85 ? ` · mostly ${report.timing.side}` : ''}<br>` : '')+
+    `${songPlay(currentSong).label} · ${SCORING_MODES[scoringMode].name}<br>Pitch ${report.performance.toFixed(1)}%<br>${usesCoinScoring() ? 'Coins caught' : 'Notes hit'} ${report.hits}/${report.total} (${report.total ? (100*report.hits/report.total).toFixed(1) : '0.0'}%)<br>`+
     `Perfect ${judgementCounts.Perfect} · Great ${judgementCounts.Great}<br>`+
     `Good ${judgementCounts.Good} · Miss ${judgementCounts.Miss}<br>Best combo ${bestCombo}`+singSlipSummary()+
     (fallbackJudgementUsed?'<br><small>Includes keyboard/touch practice</small>':'');
@@ -5884,7 +6030,7 @@ function drawHitZone() {
 
 // The analyser and backing use separate audio clocks. Sample independently of
 // drawing, timestamp on the audible song timeline and use the input clock to
-// reject stale or discontinuous evidence. No guessed device latency.
+// reject stale or discontinuous evidence. The device's own delay is taken off (see MIC DELAY).
 let voiceTimer = null, lastCaptureTime = null, lastCaptureWall = null;
 let latestVoice = null, pendingAttack = false;
 
@@ -5923,6 +6069,9 @@ function sampleVoice(time, dt) {
     if (now - lastCaptureWall > 500 && micStream) interruptMic('capture-stalled');
     return;
   }
+  // What the microphone delivers now was sung a moment ago. Everything that asks which note it
+  // belongs to uses the moment it was sung; the picture and the music keep their own time.
+  time -= micDelayFor();
   const gap = captured && (lastCaptureTime === null || stamp-lastCaptureTime > MAX_OBSERVATION_GAP ||
     now-lastCaptureWall > MAX_OBSERVATION_GAP*1000);
   if (captured) {
@@ -6177,7 +6326,11 @@ function gameLoop(ts) {
 
     // Song complete
     const level = SONG_DATA[currentSong] ? songPlay(currentSong).level : null;
-    if (level ? gameTime >= level.end : nextPipeIdx >= pipeSchedule.length && pipes.length === 0 && activeCoins.length === 0) {
+    // The last note may still be on its way through the microphone when the music stops.
+    const lastNote = noteJudgements.at(-1);
+    const waiting = !comparison && !usesCoinScoring() && lastNote && !lastNote.resolved &&
+      gameTime < lastNote.end + SING_LATE_SECONDS + micDelayFor() + 0.05;
+    if (level ? gameTime >= level.end && !waiting : nextPipeIdx >= pipeSchedule.length && pipes.length === 0 && activeCoins.length === 0) {
       const wasComparison = Boolean(comparison);
       songComplete();
       if (wasComparison) return;
@@ -7466,18 +7619,30 @@ async function playBackingTrack() {
   }
 }
 
+// What the loudspeaker is playing now, on this context's own clock. The browser's output timestamp is
+// the better guide, but phones sometimes restart it in the middle of a song: on Galvin's run of
+// 2027-01-02 it sent the song 14.7 s back and then ran at double speed. So a timestamp only says how far
+// the sound runs behind currentTime. An impossible or jumping answer is ignored and the last good one
+// kept, and the clock never goes backwards.
+const OUTPUT_LAG_MAX = 0.5, OUTPUT_LAG_JUMP = 0.05, OUTPUT_LAG_SETTLE = 0.5;
+let audibleClock = null;
+function audibleTimeOf(ctx, clock) {
+  const now = ctx.currentTime, stamp = ctx.getOutputTimestamp?.();
+  if (ctx.state === 'running' && stamp?.contextTime > 0 && stamp?.performanceTime > 0) {
+    const lag = Math.max(0, now - stamp.contextTime - Math.max(0, performance.now() - stamp.performanceTime) / 1000);
+    if (lag > OUTPUT_LAG_MAX) clock.candidate = null;
+    else if (clock.lag === null || Math.abs(lag - clock.lag) <= OUTPUT_LAG_JUMP) { clock.lag = lag; clock.candidate = null; }
+    else if (!clock.candidate || Math.abs(lag - clock.candidate.lag) > 0.02) clock.candidate = {lag, since:now};
+    else if (now - clock.candidate.since >= OUTPUT_LAG_SETTLE) { clock.lag = lag; clock.candidate = null; } // a real change, such as headphones
+  }
+  clock.time = Math.max(clock.time, now - (clock.lag ?? (ctx.baseLatency || 0) + (ctx.outputLatency || 0)));
+  return clock.time;
+}
+function newAudibleClock(ctx) { return {ctx, lag:null, candidate:null, time:-Infinity}; }
 function getBackingTrackTime() {
   if (!backingCtx || backingStartTime === null) return null;
-  // Follow sound reaching the speakers, rather than audio rendered ahead of it.
-  let audibleTime = backingCtx.currentTime;
-  const stamp = backingCtx.getOutputTimestamp?.();
-  if (backingCtx.state === 'running' && stamp?.contextTime > 0 && stamp?.performanceTime > 0) {
-    audibleTime = Math.min(backingCtx.currentTime,
-      stamp.contextTime + Math.max(0, performance.now() - stamp.performanceTime) / 1000);
-  } else {
-    audibleTime -= (backingCtx.baseLatency || 0) + (backingCtx.outputLatency || 0);
-  }
-  return audibleTime - backingStartTime;
+  if (audibleClock?.ctx !== backingCtx) audibleClock = newAudibleClock(backingCtx);
+  return audibleTimeOf(backingCtx, audibleClock) - backingStartTime;
 }
 
 function stopBackingTrack() {
@@ -7587,8 +7752,12 @@ document.getElementById('btnPlaySong').addEventListener('click', async (event) =
   if (song.unavailable || !SONG_DATA[song.id]) return;
   stopPreview();
   if (isStartingSong) return;
-  // Musical lanes accept any comfortable octave; range calibration is optional.
   currentSong = song.id;
+  // The first song sung on this device starts with the voice check, once. It can be skipped.
+  if (micEnabled && controlMode !== 'type' && !comfort && !localStorage.getItem('oohwoo_voice_check_v1')) {
+    startCalibration();
+    return;
+  }
   await launchCurrentSong(event.currentTarget);
 });
 
@@ -7602,6 +7771,7 @@ document.getElementById('carouselCard').addEventListener('click', () => {
 });
 
 document.getElementById('btnSkipCal').addEventListener('click', () => {
+  localStorage.setItem('oohwoo_voice_check_v1','skipped');
   stopComfortSetup();
   state = 'select';
   localStorage.setItem('oohwoo_minFreq', playerMinFreq);
@@ -7632,8 +7802,8 @@ document.querySelectorAll('.cal-range-btn').forEach(btn => {
 for (const id of ['btnTooHigh','overTooHigh','completeTooHigh']) document.getElementById(id).addEventListener('click',()=>adjustSongKey(-1));
 for (const id of ['btnTooLow','overTooLow','completeTooLow']) document.getElementById(id).addEventListener('click',()=>adjustSongKey(1));
 document.getElementById('btnResetComfort').addEventListener('click',()=>{
-  comfort=null; songPreferences={}; localStorage.removeItem('oohwoo_comfort_v1');
-  localStorage.setItem('oohwoo_song_keys_v1','{}'); updateRangeDisplay(); updateComfortUI();
+  if (isStartingSong) return;
+  startCalibration(); // nothing saved changes until the check succeeds
 });
 
 // Escape key exits calibration

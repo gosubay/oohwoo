@@ -19,7 +19,7 @@ const sandbox = vm.createContext({
   navigator: { userAgent: 'iPhone test' },
   setInterval: noop, clearInterval: noop, requestAnimationFrame: () => 1,
   cancelAnimationFrame: noop, performance: { now: () => 1000 },
-  localStorage: { getItem: k => k === 'oohwoo_play_mode_v1' ? 'quick' : k === 'oohwoo_sing_view_v1' ? 'classic' : null, setItem: noop },
+  localStorage: { getItem: k => k === 'oohwoo_play_mode_v1' ? 'quick' : k === 'oohwoo_sing_view_v1' ? 'classic' : k === 'oohwoo_mic_delay_v1' ? '0' : null, setItem: noop },
   window: { innerWidth: 390, innerHeight: 844, addEventListener: noop },
   document: { getElementById: element, addEventListener: noop, querySelectorAll: () => [] },
 });
@@ -66,13 +66,16 @@ function scoreHeldNote(semitones=0, late=0) {
   run('gameLoop(1016.6666667)');
   assert.equal(run('score'),0,'no final award at onset');
   assert.ok(run('Math.abs(birdY-ratioToY(0))')>32,'bird still in transit');
-  for(let f=2;f<=62;f++) run(`gameLoop(${1000+f*1000/60})`);
+  for(let f=2;f<=75;f++) run(`gameLoop(${1000+f*1000/60})`);
   return run('noteJudgements[0].result.name');
 }
 assert.equal(scoreHeldNote(),'Perfect');
 assert.equal(scoreHeldNote(4),'Miss');
-assert.equal(scoreHeldNote(0,.15),'Great');
-assert.equal(scoreHeldNote(0,.3),'Miss');
+// Pitch first: coming in late costs the Timing grade, not the note, until too little of it is left.
+assert.equal(scoreHeldNote(0,.15),'Perfect');
+assert.equal(scoreHeldNote(0,.3),'Perfect');
+assert.ok(run('noteOffset(noteJudgements[0])')>=.1,'but the Timing grade knows it was late');
+assert.equal(scoreHeldNote(0,.95),'Miss');
 // Response envelope: smooth onset, prompt arrival, no overshoot at multiple refresh rates.
 // Re-tuned 2026-12-07 after the owner's playtest (movement felt jerky): a big leap is now a
 // speed-capped swoop, so it is well under way at 0.15 s and has arrived by 0.4 s.

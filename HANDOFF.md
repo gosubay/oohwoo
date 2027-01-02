@@ -2,10 +2,13 @@
 
 Last updated: 2027-01-02 (SGT)
 
-## Music from the phone's speaker no longer sings by itself (2027-01-02, build 2027-01-02.1)
+## Music from the phone's speaker no longer sings by itself (2027-01-02, build 2027-01-02.2)
 
 - Galvin asked for this to start on 2 January so the game can be ready by 10 January. On its own branch,
-  **not on `main`, so not live.** No pull request or merge until he says so.
+  **not on `main`, so not live.** Pull request asked for by him the same day; no merge until he says so.
+- Combined the same day with `main`'s new judge (pitch-first grades, SS, mic delay: build 2027-01-02.1).
+  Every figure below is from the combined game. The new judge forgives late notes, which made the leak worse
+  without this fix: a silent Jingle Bells scored 100 and SS in the simulation.
 - **Found:** worse than the December notes said. "Hear my guide melody" is on by default and plays the tune
   itself over recorded songs, so the speaker sang the right notes on every song, not only on carols. The
   December bench left that tone out.
@@ -15,23 +18,25 @@ Last updated: 2027-01-02 (SGT)
   and bird are not touched. Rules, figures and limits: CLAUDE.md, "Speaker leak".
 - The December suggestion (ignore sound much quieter than the singer) was not used alone: it cannot help a
   voice quieter than the music, and by itself it does nothing when nobody sings.
-- Automatically checked: 36 of the 37 `tests/*.cjs` (new: `tests/speaker-leak.cjs`; `tests/chart.cjs` needs
+- Automatically checked: 37 of the 38 `tests/*.cjs` (new: `tests/speaker-leak.cjs`; `tests/chart.cjs` needs
   the `songs/` folder, which is not in git). New bench `tools/mic-bench/leak-bench.cjs`. The same sounds
   through a real Chrome (`run.cjs`):
 
   | Real Chrome, made-up singer, notes hit | Before (`?leak=off`) | Now |
   | --- | --- | --- |
-  | Jingle Bells, piano alone (the December file) | 97 of 97 | 4 of 97 |
-  | Twinkle, nobody sings, guide melody on | 45 of 84 | 1 of 84 |
-  | Row Your Boat, nobody sings, guide melody on | 48 of 100 | 5 of 100 |
-  | Twinkle, low voice, music as loud | 62 of 84 | 84 of 84 (headphones: 84) |
-  | Twinkle, recorded voice, music as loud | not run | 82 of 84 |
+  | Jingle Bells, piano alone | 97 of 97 | 5 of 97 |
+  | Twinkle, nobody sings, guide melody on | 54 of 84 | 0 or 1 of 84 (three runs) |
+  | Row Your Boat, nobody sings, guide melody on | 90 of 100 | 5 of 100 |
+  | Twinkle, low voice, music as loud | 74 of 84 | 83 of 84 (headphones: 84) |
+  | Twinkle, recorded voice, music as loud | not run | 83 of 84 |
   | Silent Night, low voice, music as loud | not run | 46 of 46 |
 
-  In the simulation, 24 of the 28 songs (not run: Rain Rain, Wheels On The Bus, Old McDonald, 5 Little
-  Monkeys): headphone scores identical before and after on every one; speaker within 1 point of headphones
-  on all but two (Joy to the World 5 lower, Row Your Boat with the recorded voice 3 lower) with music as
-  loud as the voice; nobody singing hits 0 to 4 notes on recorded songs (Row Your Boat up to 6) and 4 to 8 on a carol.
+  One further silent Twinkle run hit 34 of 84: the test file had started too early, so the music "arrived" 2 ms after it
+  was played, which no real device does. Started early on purpose, three runs out of three fail the same way.
+  `leak-bench.cjs --wav` now leaves more room and `run.cjs` prints a warning when it happens: repeat that run.
+  Before combining, 24 of the 28 songs were compared in the simulation (not run: Rain Rain, Wheels On The Bus,
+  Old McDonald, 5 Little Monkeys): headphone scores identical with and without the fix on every one. After combining,
+  the three bench songs were run again: same result.
 - **Every singer above is made by a computer.** Nobody has sung into this build, and it has not run on a phone.
 - **Next for Galvin:** on a phone, no headphones: (1) Jingle Bells, Melody practice, singing nothing;
   (2) Jingle Bells, singing; (3) Twinkle, Full song, singing, volume half; (4) Twinkle again, volume full;

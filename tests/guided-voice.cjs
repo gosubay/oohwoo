@@ -85,7 +85,7 @@ for (const view of ['A','D']) {
 // A late arrival after an uncertain transition can still catch the note.
 for (const view of ['A','B','D']) {
   run(`begin([64],500,'${view}'); sing(0,340,60); sing(350,490,64); sing(500,500,null)`);
-  assert.deepEqual(grades(),[view==='B'?'Perfect':'Miss']);
+  assert.deepEqual(grades(),[view==='B'?'Perfect':'Great']);
 }
 run('begin(); sing(0,60,64); sing(190,250,64); sing(260,500,null)');
 assert.deepEqual(grades(),['Miss'],'a capture stall breaks a hold');

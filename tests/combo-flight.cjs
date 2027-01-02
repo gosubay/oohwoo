@@ -55,13 +55,13 @@ assert.ok(results.every(r=>r.time===results[0].time && r.y===results[0].y && r.c
 run('startGame("twinkle");combo=19;micEnabled=false;micReady=false;keyRatio=.29;birdY=ratioToY(.29);birdVY=0;gameTime=1;lastTime=1000;getBackingTrackTime=()=>null;detectPitch=()=>-1;pipeSchedule=[];noteJudgements=[];nextPipeIdx=0;activeCoins=[];');
 sandbox.performance={now:()=>1100}; run('gameLoop(1100)');
 assert.equal(run('combo'),19);
-run(`gameTime=1;lastTime=1000;noteJudgements=[makeNoteJudgement({t:.8,end:1,midi:66},null),makeNoteJudgement({t:1.01,end:1.05,midi:66},null)];
+run(`gameTime=1.25;lastTime=1000;noteJudgements=[makeNoteJudgement({t:.8,end:1,midi:66},null),makeNoteJudgement({t:1.01,end:1.05,midi:66},null)];
 noteJudgements[1].samples=[{a:1.01,b:1.05,error:0}];`);
 run('gameLoop(1100)');
 assert.equal(run('combo'),1); assert.equal(run('score'),1);
 assert.equal(element('multiplierNum').textContent,'1×');
 run('gameLoop(1200)'); assert.equal(run('score'),1,'resolved notes score only once');
-run('gameTime=1;lastTime=1000;combo=19;noteJudgements=[makeNoteJudgement({t:.8,end:1,midi:66},null)];');
+run('gameTime=1.25;lastTime=1000;combo=19;noteJudgements=[makeNoteJudgement({t:.8,end:1,midi:66},null)];');
 run('gameLoop(1100)');
 assert.equal(run('combo'),0); assert.equal(element('comboNum').textContent,0);
 assert.equal(element('multiplierNum').textContent,'1×');

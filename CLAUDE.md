@@ -79,7 +79,7 @@ the game, and it saves each run's flight log (see "Version label and flight reco
   | singer + music from speakers | 55 (73 hit) | 61 (78 hit) |
 
 - **Second problem:** music reaching the microphone from loudspeakers cost about as much (96 down to 61
-  above). Since build 2027-01-02.1 the game takes its own music away itself: see "Speaker leak" below.
+  above). Since build 2027-01-02.2 the game takes its own music away itself: see "Speaker leak" below.
 - To compare on any device without a new version: add `?echo=on` to the address. Every flight log records
   the setting actually in force (`mic.settings.echoCancellation`).
 - **Not checked on a phone or with a real microphone:** the bench uses a real Chrome and its real sound
@@ -89,7 +89,8 @@ the game, and it saves each run's flight log (see "Version label and flight reco
 
 - **Why it was needed:** without headphones the microphone hears the song, and the song contains the tune.
   Worst part, missed in December: **"Hear my guide melody" is on by default** and plays the exact tune as a
-  tone over every recorded song, so nobody singing scored 44 of 84 on Twinkle and 108 of 145 on London Bridge.
+  tone over every recorded song, so nobody singing hit 53 of 84 notes on Twinkle and 92 of 100 on Row Your Boat,
+  and a silent Jingle Bells earned an SS.
 - Code: the `SPEAKER LEAK` block in `index.html` (`leakClean`, called by `detectPitch`). Everything a song
   plays passes `tapBacking`, so the game knows exactly what left the speaker. It finds how late that
   arrives, learns how this speaker and room colour it, subtracts it, and ignores what is left if it is under
@@ -107,21 +108,21 @@ the game, and it saves each run's flight log (see "Version label and flight reco
   delay, hint time), `guide`, and per frame `music` (its loudness at the microphone); `flight-report` prints them.
 - **Measure:** `node tools/mic-bench/leak-bench.cjs` (before and after, about a minute; needs ffmpeg),
   `--hard` for awkward cases, `--wav` to make a file for `run.cjs`. Test: `node tests/speaker-leak.cjs`.
-  Score out of 100 (music as loud as the voice, pretend phone speaker):
+  Score out of 100 (music as loud as the voice, pretend phone speaker), with the pitch-first judge of 2027-01-02:
 
   | | Headphones | Speaker before | Speaker now |
   | --- | --- | --- | --- |
-  | Twinkle, low voice | 93 | 64 | 92 |
-  | Twinkle, high voice | 93 | 41 | 93 |
-  | Twinkle, low voice, music 6 dB louder | 93 | 52 | 93 |
-  | Twinkle, recorded voice | 84 | 45 | 84 |
-  | Twinkle, nobody sings | 0 | 40 (44 of 84 notes) | 0 (0 notes) |
-  | Jingle Bells, nobody sings | 0 | 88 (95 of 97 notes) | 6 (8 notes) |
+  | Twinkle, low voice | 98 | 80 | 98 |
+  | Twinkle, high voice | 98 | 56 | 98 |
+  | Twinkle, low voice, music 6 dB louder | 98 | 71 | 99 |
+  | Twinkle, recorded voice | 99 | 64 | 99 |
+  | Twinkle, nobody sings | 0 | 60 (53 of 84 notes) | 0 (0 notes) |
+  | Jingle Bells, nobody sings | 0 | 100 (97 of 97 notes) | 8 (8 notes) |
 
 - **Limits, measured:** the first 1 to 3 seconds of music still count as singing on songs without an intro
-  (up to about 8 notes of a carol); music 12 dB louder than the voice costs up to 20 points and at 18 dB the
-  voice is lost (the message shows); speakers across an echoing room leave enough for the carol piano to hit
-  44 of 97 by itself; a phone moved while nobody sings lets the carol piano score for a while.
+  (up to about 8 notes of a carol); music 12 dB louder than the voice costs up to 14 points and at 18 dB
+  more than half the score is lost (the message shows); speakers across an echoing room leave enough to hit
+  about half the notes with nobody singing; a phone moved while nobody sings lets the carol piano score for a while.
 - **Not checked with a real voice, a real microphone or a phone.** Cost: about 1 ms per reading on a PC.
 
 ## Microphone bench (added 2026-12-22): test the real browser sound path without singing
@@ -142,6 +143,34 @@ the game, and it saves each run's flight log (see "Version label and flight reco
 - Use it before claiming any change to microphone handling or the pitch reader works. Tests in `tests/`
   feed the game clean pitch numbers and cannot see this kind of fault: they all passed while the real
   game lost half the voice.
+
+## Scoring, Timing, SS and the voice check (Galvin, 2027-01-02)
+
+Galvin: "in karaoke the main thing is more of the pitch and less of the timing", "isn't the voice for the
+singer's vocal range and not specific to the song?", "let's add SS". Tests: `tests/note-judgement.cjs`,
+`tests/singer-first.cjs`. Measured on his own six flight logs of that day.
+
+- **Pitch decides the grade.** `gradeNote` takes a note wherever it fits best from 0.10 s early to 0.20 s
+  late. The way in (first 30%, 0.15 s at most) is free. Of the rest: 65% within 35 cents Perfect, 50% within
+  65 Great, 35% within 90 Good. "Sing along" is easier: 65/90/120 cents and 60/40/25%.
+- **Skipping a note is not paid for by the next one.** Where the next note is the same pitch, a voice past
+  the end of its own note counts only if it carries on from inside it (`voiceOf`).
+- **Timing is a grade of its own** (`timingSummary`, `noteOffset`) and never touches the points.
+- **Ranks**: SS 98 or more with nothing missed and Timing A or better, "Sing accurately" only; S 95, A 85,
+  B 75, C 65, D 50. His good runs give A, B, A, A and B, his deliberately bad one F. He chose this over a
+  stricter version. Do not tighten it without asking him.
+- **Mic delay** (`micDelayFor`): what the microphone delivers was sung about 0.12 s earlier on his phone. The
+  voice is judged at the moment it was sung; keys, touch and the comparison flights have no allowance. The
+  voice check measures it with three beeps (`measureMicDelay`); with headphones on it cannot, and the usual
+  0.12 s is used. Saved in `oohwoo_mic_delay_v1` and written in every flight log (`micDelayMs`).
+- **Voice is the singer's**, one pick for every song; `defaultSongShift` picks each song's octave. The voice
+  check is shown before the first song sung on a device, once, and can be skipped ("Check my voice" later).
+- **The song clock** (`audibleTimeOf`) never goes back. A phone restarted its output timestamp in the middle
+  of his Two Tigers run and the song jumped 14.7 s: a timestamp that makes no sense is now ignored.
+- **Are the notes right?** `node tools/check-charts-with-singer.cjs [song]` has the original singer play the
+  chart. 2027-01-02, Quick play: 20 of the 22 recorded songs give 95% or more, If You're Happy 92%, The More We
+  Get Together 84% (several voices at once). It checks the chart against the recording, and never makes a
+  song "verified": only his listening does.
 
 ## Sing lanes: the judge and the bird are separate (rule set 2026-12-26, Galvin)
 
@@ -262,7 +291,7 @@ frame.** Constants live near `GRAVITY`. Test: `node tests/flight-feel.cjs`.
   reproduces the bird within a few px, which is the check that the replay is faithful.
 - Column `guard` (added 2026-12-08.1): how many semitones the overtone guard moved that reading (0 = not
   touched). `hz` is always what the reader heard, before the guard.
-- Column `music` (added 2027-01-02.1): loudness of the game's own music at the microphone, 0 when none is being
+- Column `music` (added 2027-01-02.2): loudness of the game's own music at the microphone, 0 when none is being
   taken away. While it is above 0, `hz`, `confidence` and `rms` describe what was left after taking it away.
 - Loudness matters: in the 2026-12-08 Twinkle run the voice reached the reader at about 0.03 for the first
   40 s (misreads, voice lost 30-50% of each note) and at 0.47 afterwards (clean). `flight-report` prints it.
@@ -425,8 +454,8 @@ How notes and words are built (second pass plus 2026-10-10 recording refinements
 
 ## Screens
 
-1. **Main menu** — song select + live pitch tester + "Set up my voice" calibration button
-2. **Calibration** — 2-step: sing lowest note, then highest note (2-second hold each)
+1. **Main menu** — song select + live pitch tester + "Check my voice" button
+2. **Voice check** — three beeps (mic delay), then three notes to sing back
 3. **Gameplay HUD** — Sing lanes (bars, voice line, grades, small bird) by default, or Classic flight (bird, coins); score, mic indicator dot
 4. **Game over** — score + retry
 5. **Song complete** — victory screen

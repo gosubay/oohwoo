@@ -15,15 +15,15 @@ run(`currentSong='twinkle'; songPreferences.twinkle=0;
   }`);
 const grade = samples => run(`gradeNote({note:{t:0},end:1,samples:${JSON.stringify(samples)}})`);
 const s = (a,b,error=0)=>({a,b,error});
-assert.equal(grade([s(-.25,-.1),s(-.1,.3,null),s(.3,1)]).name,'Miss','a disconnected early hold cannot set arrival');
-assert.equal(grade([s(-.25,0),s(0,.3,null),s(.3,1)]).name,'Miss','touching the onset is insufficient');
+assert.equal(grade([s(-.25,0),s(0,1,null)]).name,'Miss','a voice before the note cannot fill it');
+assert.equal(grade([s(0,.3,null),s(.3,1)]).name,'Perfect','pitch first: a late entry keeps its grade');
 assert.equal(grade([s(-.2,.1),s(.1,1)]).name,'Perfect','a hold crossing onset counts');
-assert.equal(grade([s(-.2,-.01),s(-.01,.05,null),s(.05,.81),s(.81,1,null)]).name,'Great','no gap credit from a previous note');
+assert.equal(grade([s(-.2,-.01),s(-.01,.05,null),s(.05,.81),s(.81,1,null)]).name,'Perfect','most of the sung part held');
 run(`singleNote();for(let i=0;i<5;i++){for(let n=1;n<=4;n++)updateNoteJudgements(n*.05,62);updateNoteJudgements(0,null)}updateNoteJudgements(1,null)`);
 assert.equal(run('score'),0,'a clock regression must not score the same duration twice');
 run(`startGame('chanmalichan');const shortest=noteJudgements.reduce((a,b)=>a.end-a.note.t<b.end-b.note.t?a:b);
   judgementLastTime=shortest.note.t-.8;
-  updateNoteJudgements(shortest.end,shortest.note.midi+songShift(currentSong))`);
+  updateNoteJudgements(shortest.end,shortest.note.midi+songShift(currentSong));updateNoteJudgements(shortest.end+.25,null)`);
 assert.equal(run('shortest.result.name'),'Miss','one observation after a stall cannot fill a 60ms note');
 
 run(`singleNote();audioCtx={state:'running',sampleRate:48000,currentTime:9};
@@ -45,7 +45,7 @@ run('singingToRatio(hzOf(74))');
 assert.equal(run('registerOffset'),0,'two isolated readings cannot prove a register change');
 run(`singleNote();pipeSchedule=buildPipes([{t:0,end:1,midi:62,ratio:0,phrase:1},{t:1,end:2,midi:74,ratio:1,phrase:2}]);
   noteJudgements=pipeSchedule.map(n=>makeNoteJudgement(n));`);
-for(let i=1;i<=120;i++){now+=1000/60;run(`gameTime=${i}/60;singingToRatio(hzOf(62));updateNoteJudgements(gameTime,trackedMidi)`)}
+for(let i=1;i<=135;i++){now+=1000/60;run(`gameTime=${i}/60;singingToRatio(hzOf(62));updateNoteJudgements(gameTime,trackedMidi)`)}
 assert.equal(run('judgementCounts.Perfect'),1,'a steady D4 cannot follow an authored D4-D5 leap');
 assert.equal(run('judgementCounts.Miss'),1);
 console.log('PASS: onset continuity, unobserved gaps, frozen PCM, unconfirmed attacks, and register ambiguity.');

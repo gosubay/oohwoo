@@ -112,8 +112,8 @@ withBird.grades.forEach((grade, i) => {
   assert.ok(why, `note ${i}: ${grade} has a reason`);
   if (kind === 3) assert.equal(why, 'too low', `note ${i}`);
   if (kind === 2) assert.match(why, /low/, `note ${i}`);
-  if (kind === 4) assert.match(why, /late/, `note ${i}`);
-  if (kind === 5) assert.match(why, /too short|hold longer/, `note ${i}`);
+  if (kind === 4) assert.match(why, /late|hold longer|too short/, `note ${i}`);
+  if (kind === 5) assert.match(why, /too short|hold longer|late/, `note ${i} ${why}`);
   if (kind === 6) assert.equal(why, 'no voice', `note ${i}`);
 });
 assert.ok(withBird.texts.some(text => /Miss · too low/.test(text)), 'the reason is shown with the grade');

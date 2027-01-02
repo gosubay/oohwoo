@@ -11,7 +11,7 @@ start('strict');
 run('updateCoinJudgements');
 assert.equal(run('score'), 0);
 const late = '{note:{t:0},end:1,samples:[{a:0,b:.4,error:null},{a:.4,b:1,error:60}]}';
-assert.equal(run(`gradeNote(${late}).name`), 'Miss');
+assert.equal(run(`gradeNote(${late}).name`), 'Great', 'late but near enough in pitch');
 assert.equal(run(`gradeNote(${late},true).name`), 'Perfect');
 assert.equal(run('gradeNote({note:{t:0},end:1,samples:[]},true).name'), 'Miss');
 for (const [mode, midi, points] of [['coins','null',1],['hybrid','null',.8],['hybrid','60+songShift(currentSong)',1],['hybrid','64+songShift(currentSong)',.8]]) {

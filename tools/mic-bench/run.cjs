@@ -91,6 +91,8 @@ const finish = async code => {
   const j = last.judgements, hit = j.Perfect + j.Great + j.Good, all = hit + j.Miss;
   console.log(`notes hit ${hit} of ${all} (Perfect ${j.Perfect}, Great ${j.Great}, Good ${j.Good}, Miss ${j.Miss}) · score ${last.score} · best combo ${last.bestCombo}`);
   console.log(lines.filter(l => /flight-log|mic-level|leak|Mic error/.test(l)).join('\n'));
+  const early = lines.map(l => /hears the music, (\d+) ms late/.exec(l)).some(m => m && +m[1] < 15);
+  if (early) console.log('WARNING: the file ran ahead, so the music "arrived" less than 15 ms after it was played. No real phone does that. Ignore this run and repeat it.');
   ws.close();
   await finish(0);
 })().catch(async error => { console.error('Bench failed:', error.message); await finish(1); });

@@ -1,6 +1,43 @@
 # HANDOFF — OohWoo
 
-Last updated: 2026-12-26 (SGT)
+Last updated: 2027-01-02 (SGT)
+
+## Music from the phone's speaker no longer sings by itself (2027-01-02, build 2027-01-02.1)
+
+- Galvin asked for this to start on 2 January so the game can be ready by 10 January. On its own branch,
+  **not on `main`, so not live.** No pull request or merge until he says so.
+- **Found:** worse than the December notes said. "Hear my guide melody" is on by default and plays the tune
+  itself over recorded songs, so the speaker sang the right notes on every song, not only on carols. The
+  December bench left that tone out.
+- **Built:** the game compares the microphone with the music it is playing, takes that music away, and
+  ignores what is left when it is far quieter than the music. Not the browser's echo cancelling, which
+  stays off. New line on the gameplay screen when the music drowns the voice. Songs, menus, judge, points
+  and bird are not touched. Rules, figures and limits: CLAUDE.md, "Speaker leak".
+- The December suggestion (ignore sound much quieter than the singer) was not used alone: it cannot help a
+  voice quieter than the music, and by itself it does nothing when nobody sings.
+- Automatically checked: 36 of the 37 `tests/*.cjs` (new: `tests/speaker-leak.cjs`; `tests/chart.cjs` needs
+  the `songs/` folder, which is not in git). New bench `tools/mic-bench/leak-bench.cjs`. The same sounds
+  through a real Chrome (`run.cjs`):
+
+  | Real Chrome, made-up singer, notes hit | Before (`?leak=off`) | Now |
+  | --- | --- | --- |
+  | Jingle Bells, piano alone (the December file) | 97 of 97 | 4 of 97 |
+  | Twinkle, nobody sings, guide melody on | 45 of 84 | 1 of 84 |
+  | Row Your Boat, nobody sings, guide melody on | 48 of 100 | 5 of 100 |
+  | Twinkle, low voice, music as loud | 62 of 84 | 84 of 84 (headphones: 84) |
+  | Twinkle, recorded voice, music as loud | not run | 82 of 84 |
+  | Silent Night, low voice, music as loud | not run | 46 of 46 |
+
+  In the simulation, 24 of the 28 songs (not run: Rain Rain, Wheels On The Bus, Old McDonald, 5 Little
+  Monkeys): headphone scores identical before and after on every one; speaker within 1 point of headphones
+  on all but two (Joy to the World 5 lower, Row Your Boat with the recorded voice 3 lower) with music as
+  loud as the voice; nobody singing hits 0 to 4 notes on recorded songs (Row Your Boat up to 6) and 4 to 8 on a carol.
+- **Every singer above is made by a computer.** Nobody has sung into this build, and it has not run on a phone.
+- **Next for Galvin:** on a phone, no headphones: (1) Jingle Bells, Melody practice, singing nothing;
+  (2) Jingle Bells, singing; (3) Twinkle, Full song, singing, volume half; (4) Twinkle again, volume full;
+  (5) Twinkle with headphones. After each: "Save flight log", and send the files.
+- **Next for the agent:** run `node tools/flight-report.cjs <file>` on each log and say what was not heard, and
+  why, before changing anything. The "speaker leak" lines come first: was it on, how late, how loud.
 
 ## Galvin picked Mix with hover (2026-12-26, build 2026-12-26.3)
 
@@ -91,7 +128,7 @@ Last updated: 2026-12-26 (SGT)
 - **Not fixed, second problem of similar size on recorded songs: the music itself reaching the microphone
   from loudspeakers.** Twinkle on the bench, score out of 100: headphones 96, speakers 61 (it was 55 with
   echo cancelling on). On speakers with nobody singing, the carol piano alone hit 97 of 97 notes.
-  Recommended next step, waiting on Galvin's yes: (1) a "Best with headphones" line on the song screen,
+  (Done differently on 2027-01-02, see the top.) Recommended then: (1) a "Best with headphones" line on the song screen,
   (2) a loudness guard that ignores sound much quieter than the player's own singing, measured on the
   bench before and after. Neither is built.
 - **Next for Galvin:** play one carol and one normal song on the live site, once with headphones, and say

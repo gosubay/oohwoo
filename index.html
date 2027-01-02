@@ -2174,8 +2174,8 @@ const MIN_FREQ = 80, MAX_FREQ = 1600; // includes the high guide range; octave e
 // music the page is playing, and a voice singing that tune in tune matches it. Measured with
 // tools/mic-bench on Jingle Bells, same singer: 56 of 97 notes lost with it on, 1 with it off, and
 // with it on the cut-off voice was also misread octaves away. Galvin's real run (59 of 98 lost)
-// shows the same cut-offs. Cost: through loudspeakers the microphone also hears the music, which
-// can count as singing while the player is silent. Add ?echo=on to the address to compare.
+// shows the same cut-offs. The music a loudspeaker puts into the microphone is taken away by the
+// game itself instead: see SPEAKER LEAK. Add ?echo=on to the address to compare.
 const MIC_ECHO_CANCELLING = (() => {
   try { return new URLSearchParams(location.search).get('echo') === 'on'; } catch (_) { return false; }
 })();
@@ -2385,13 +2385,402 @@ function detectPitch() {
   const pollIntervalMs = lastPitchPollMs === null ? null : started - lastPitchPollMs;
   lastPitchPollMs = started;
   analyser.getFloatTimeDomainData(pitchBuffer);
-  pitchReading = { ...analysePitchPCM(pitchBuffer, audioCtx.sampleRate),
+  // Playing through a loudspeaker: read what is left once the game's own music is taken away.
+  const clean = leakClean();
+  const read = !clean ? analysePitchPCM(pitchBuffer, audioCtx.sampleRate) : analysePitchPCM(clean.data, clean.rate);
+  if (clean && !clean.voice) Object.assign(read, { frequency: -1, voiced: false, reason: 'music' });
+  else if (clean && read.voiced) read.frequency = leakOctave(read.frequency);
+  pitchReading = { ...read,
     audioTime: Number.isFinite(audioTime) ? audioTime : null,
     pollIntervalMs,
     computeMs: performance.now() - started };
   debugRms = pitchReading.rms; debugAcMax = pitchReading.confidence;
   debugHz = pitchReading.voiced ? pitchReading.frequency : 0;
   return pitchReading.frequency;
+}
+
+// ============================================================
+// SPEAKER LEAK. Without headphones the microphone hears the music too, and the music contains the tune.
+// ============================================================
+// The game knows exactly what it is playing, so it works out how that sound arrives at the microphone (how
+// late, how loud, which tones) and takes it away before the pitch reader listens. Two steps:
+//   1. Subtract: a learned copy of the music, as this speaker and room colour it, is taken off the sound.
+//   2. Gate: what is left must be at least a quarter as loud as the music, or it is not a voice but what the
+//      subtraction could not remove. This is what stops the piano singing by itself.
+// This is NOT the browser's echo cancelling, which cut out every in-tune voice (see MIC_ECHO_CANCELLING).
+// The difference is how it learns: slowly, over many seconds, and hardly at all while someone is singing
+// (a loud left-over makes that moment count for little). It learns the room, never the note being sung.
+// With headphones there is nothing to take away, it stays switched off, and the reader hears the raw
+// microphone exactly as before. Nothing here knows the chart, and no sound is stored or sent.
+const LEAK_RATE = 8000;           // everything here works at about this many samples a second
+const LEAK_BLOCK = 128;           // 16 ms
+const LEAK_TAPS = 160;            // 20 ms of speaker and room, per speaker (left, right)
+const LEAK_LEAD = 20;             // start 2.5 ms before the loudest arrival
+const LEAK_MAX_DELAY = 0.6;       // seconds from playing a sound to hearing it, at most
+const LEAK_MEMORY_SECONDS = 7;    // how long it remembers; much shorter would start to learn the voice
+const LEAK_PRIOR = 1e-3;          // how much evidence it wants before believing a detail
+const LEAK_TRUST = .01;           // how well a subtraction can be expected to work at best
+const LEAK_FFT = 16384;           // 2 s looked at each time it searches for the delay
+const LEAK_ON = 0.5, LEAK_OFF = 0.75; // share of the quietest sound left over: below ON it works, above OFF it does not
+const LEAK_KEEN = 300;            // blocks (about 5 s) of learning at full speed
+const LEAK_WORK = 1.5e6;          // most arithmetic spent on the filter in one reading (about 1 ms on a PC)
+const LEAK_LOOKS = [0, 1.5, 3, 5, 8]; // seconds after it starts working at which the singer's octave is decided afresh
+const LEAK_GATE = .25;            // a voice must be at least this share of the music's loudness (12 dB down)
+const LEAK_HOLD = .75;            // once heard, it may drop to this share of that limit
+let backingTaps = null, leak = null, leakReading = null;
+let leakRun = {onMs:0, forgot:0, lost:0, hintMs:0};
+// Add ?leak=off to the address to hear the difference: the music is then left in, as before 2027-01-02.
+const LEAK_ENABLED = (() => {
+  try { return new URLSearchParams(location.search).get('leak') !== 'off'; } catch (_) { return true; }
+})();
+// Everything the game plays during a song goes through here on its way out, so it can be compared with
+// what the microphone hears. The sound itself is not changed.
+function tapBacking(ctx, channels) {
+  backingTaps = null;
+  if (!LEAK_ENABLED || !ctx.createAnalyser || (channels > 1 && !ctx.createChannelSplitter)) return ctx.destination;
+  const mix = ctx.createGain(), splitter = channels > 1 ? ctx.createChannelSplitter(2) : null;
+  mix.connect(ctx.destination);
+  if (splitter) mix.connect(splitter);
+  backingTaps = Array.from({length:splitter ? 2 : 1}, (_, c) => {
+    const tap = ctx.createAnalyser();
+    tap.fftSize = Math.min(32768, Math.max(4096, 2**Math.ceil(Math.log2(ctx.sampleRate*.06))));
+    if (splitter) splitter.connect(tap, c); else mix.connect(tap);
+    return tap;
+  });
+  return mix;
+}
+
+// Reads an AnalyserNode as one unbroken stream. It only offers "the last N samples", so the new ones are
+// found by matching this look against the one before: what they share must be identical.
+function leakStream(tap, context) {
+  const size = tap.fftSize, now = new Float32Array(size), before = new Float32Array(size), STEP = 128;
+  const flat = a => { for (let i = 1; i < size; i++) if (a[i] !== a[0]) return false; return true; };
+  let last = null, total = 0, usual = null, wasFlat = true, odd = 0, oddFor = 0;
+  return () => {
+    const time = context.currentTime, clock = time * context.sampleRate;
+    tap.getFloatTimeDomainData(now);
+    const isFlat = flat(now);
+    let count = size, lost = false;
+    if (last !== null) {
+      // In complete silence every step fits. The clock decides then: total and clock keep their usual distance.
+      const silent = isFlat || wasFlat;
+      const guess = Math.max(0, Math.round((usual === null ? (time - last) * context.sampleRate : clock + usual - total) / STEP)) * STEP;
+      const fits = n => {
+        if (n < 0 || n > size - STEP) return false;
+        for (let i = size - 1; i >= n; i--) if (before[i] !== now[i - n]) return false;
+        return true;
+      };
+      count = -1;
+      if (silent) count = guess;
+      else for (let k = 0; k <= size / STEP && count < 0; k++) for (const n of k ? [guess + k*STEP, guess - k*STEP] : [guess])
+        if (fits(n)) { count = n; break; }
+      if (count < 0) { count = guess; lost = true; }
+      total += count;
+      // A wrong step taken in silence shows afterwards as a lasting distance from the clock: put it right.
+      if (!silent && !lost) {
+        usual ??= total - clock;
+        const off = Math.round((total - clock - usual) / STEP) * STEP;
+        oddFor = off && off === odd ? oddFor + 1 : 0; odd = off;
+        if (oddFor > 15 && count >= off && count - off <= size) { count -= off; total -= off; oddFor = 0; }
+      }
+    }
+    last = time; wasFlat = isFlat; before.set(now);
+    return {data:now, count, lost};
+  };
+}
+// Low-pass and keep one sample in every few. Never under 8000 a second: the pitch reader refuses less.
+function leakStep(rate) { return Math.max(1, Math.floor(rate / LEAK_RATE)); }
+function leakThinner(rate) {
+  const step = leakStep(rate), half = step === 1 ? 0 : 6 * step, kernel = new Float32Array(2*half + 1);
+  let sum = 0;
+  for (let i = -half; i <= half; i++) {
+    const x = i * .82 / step;
+    sum += kernel[i + half] = (x ? Math.sin(Math.PI*x)/(Math.PI*x) : 1) * (.54 + .46*Math.cos(Math.PI*i/(half + 1)));
+  }
+  for (let i = 0; i < kernel.length; i++) kernel[i] /= sum;
+  const tail = new Float32Array(kernel.length - 1 + 32768);
+  let held = kernel.length - 1, skip = 0;
+  return (data, from, count, emit) => {
+    for (let i = 0; i < count; i++) tail[held + i] = from + i < 0 ? 0 : data[from + i];
+    const length = held + count;
+    let at = skip;
+    for (; at + kernel.length <= length; at += step) {
+      let v = 0; for (let k = 0; k < kernel.length; k++) v += kernel[k] * tail[at + k];
+      emit(v);
+    }
+    const keep = kernel.length - 1, start = length - keep;
+    skip = at - start; tail.copyWithin(0, start, length); held = keep;
+  };
+}
+// Twice as many samples of the same sound. A very high note is only seven samples long at the low rate, and
+// the pitch reader then takes it for the octave below.
+const LEAK_BETWEEN = [1, 3, 5, 7, 9, 11].map(k => Math.sin(Math.PI*k/2)/(Math.PI*k/2) * (.54 + .46*Math.cos(Math.PI*k/13)));
+function leakDouble(data, from, to) {
+  const reach = LEAK_BETWEEN.length, out = [];
+  for (let i = from + reach; i < to - reach; i++) {
+    let v = 0; for (let k = 0; k < reach; k++) v += LEAK_BETWEEN[k]*(data[i-k] + data[i+1+k]);
+    out.push(data[i], v);
+  }
+  return Float32Array.from(out);
+}
+function leakFFT(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let size = 2; size <= n; size <<= 1) {
+    const half = size >> 1, angle = -2*Math.PI/size, sr = Math.cos(angle), si = Math.sin(angle);
+    let wr = 1, wi = 0;
+    for (let k = 0; k < half; k++) {
+      for (let a = k; a < n; a += size) {
+        const b = a + half, tr = re[b]*wr - im[b]*wi, ti = re[b]*wi + im[b]*wr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+      }
+      const t = wr*sr - wi*si; wi = wr*si + wi*sr; wr = t;
+    }
+  }
+}
+function startLeak() {
+  const channels = backingTaps.length, size = LEAK_TAPS * channels, keep = 1 << 17;
+  return leak = { mic:analyser, taps:backingTaps, micStream:leakStream(analyser, audioCtx),
+    tapStreams:backingTaps.map(tap => leakStream(tap, backingCtx)),
+    thinMic:leakThinner(audioCtx.sampleRate), thinTaps:backingTaps.map(() => leakThinner(backingCtx.sampleRate)),
+    rate:audioCtx.sampleRate / leakStep(audioCtx.sampleRate),
+    y:new Float32Array(keep), e:new Float32Array(keep), p:new Float32Array(keep), n:0,  // heard, left over, music predicted
+    x:backingTaps.map(() => new Float32Array(keep)), xn:backingTaps.map(() => 0), keep,
+    R:new Float64Array(size*size), b:new Float64Array(size), h:new Float64Array(size), size, blocks:0, next:0, filtered:0, fresh:0, since:0, looks:0,
+    delay:null, search:null, searchAt:0, searches:0, votes:[], solving:null, costRaw:0, costLeft:0, quickRaw:0, quickLeft:0, lastEnergy:0,
+    share:1, active:false, open:true };
+}
+function leakPush(s, polled) {
+  // Every stream keeps the same count, so sample i of the music and of the microphone belong together.
+  const feed = (fresh, thin, put) => {
+    if (fresh.lost) leakRun.lost++;
+    thin(fresh.data, fresh.data.length - fresh.count, fresh.count, put);
+  };
+  feed(polled[0], s.thinMic, v => { s.y[s.n++] = v; });
+  polled.slice(1).forEach((fresh, c) => feed(fresh, s.thinTaps[c], v => { if (s.xn[c] < s.keep) s.x[c][s.xn[c]++] = v; }));
+  if (s.n > s.keep - 20000) { // forget the oldest half
+    const drop = s.keep >> 1;
+    for (const a of [s.y, s.e, s.p, ...s.x]) a.copyWithin(0, drop);
+    s.n -= drop; s.xn = s.xn.map(n => Math.max(0, n - drop)); s.next -= drop; s.since -= drop; s.fresh -= drop; s.filtered -= drop; s.searchAt -= drop;
+    if (s.search) s.search.start -= drop;
+  }
+}
+function leakSubtract(s, from, to) {
+  const reach = s.delay === null ? 0 : s.delay;
+  for (let i = from; i < to; i++) {
+    let sum = 0;
+    if (s.delay !== null && i >= reach + LEAK_TAPS) for (let c = 0, k = 0; c < s.x.length; c++) {
+      const x = s.x[c]; for (let j = i - reach, end = j - LEAK_TAPS; j > end; j--) sum += s.h[k++] * x[j];
+    }
+    s.p[i] = sum; s.e[i] = s.y[i] - sum;
+  }
+}
+function leakLearn(s, from) { // one block of evidence
+  const to = from + LEAK_BLOCK, N = LEAK_TAPS, size = s.size, R = s.R, d = s.delay;
+  if (from - 1 < d + N) return;
+  let left = 0, raw = 0;
+  for (let i = from; i < to; i++) { left += s.e[i]**2; raw += s.y[i]**2; }
+  left /= LEAK_BLOCK; raw /= LEAK_BLOCK;
+  // A moment with a loud left-over is a moment with somebody singing in it: it hardly counts.
+  const noise = Math.max(left, .5*s.lastEnergy) + LEAK_TRUST*raw + 1e-8, weight = 1/noise, fade = Math.exp(-LEAK_BLOCK/s.rate/LEAK_MEMORY_SECONDS);
+  s.lastEnergy = left;
+  const step = Math.exp(-LEAK_BLOCK/s.rate/3), floor = Math.max(Math.min(left, raw), .01*Math.max(left, raw)) + 1e-8;
+  s.costRaw = s.costRaw*step + (1 - step)*(raw + 1e-8)/floor; s.costLeft = s.costLeft*step + (1 - step)*(left + 1e-8)/floor;
+  const quick = Math.exp(-LEAK_BLOCK/s.rate/.8);
+  s.quickRaw = s.quickRaw*quick + raw; s.quickLeft = s.quickLeft*quick + left;
+  // Once it knows the room, every second block is enough.
+  if (++s.blocks > LEAK_KEEN && s.blocks % 2) return;
+  for (let a = 0; a < s.x.length; a++) {
+    const xa = s.x[a], A = a*N;
+    for (let i = 0; i < N; i++) {
+      let sum = 0; for (let n = from, m = from - d - i; n < to; n++, m++) sum += s.y[n]*xa[m];
+      s.b[A+i] = s.b[A+i]*fade + weight*sum;
+    }
+    for (let c = 0; c <= a; c++) { // only the lower half: the matrix is symmetric
+      const xc = s.x[c], C = c*N;
+      for (let lag = 0; lag < N; lag++) for (let side = 0; side < (lag && c < a ? 2 : 1); side++) {
+        let i = side ? 0 : lag, j = side ? lag : 0, sum = 0;
+        for (let n = from - d; n < to - d; n++) sum += xa[n-i]*xc[n-j];
+        for (let at = (A+i)*size + C+j; ; at += size + 1) {
+          R[at] = R[at]*fade + weight*sum;
+          if (++i >= N || ++j >= N) break;
+          sum += xa[from-d-i]*xc[from-d-j] - xa[to-d-i]*xc[to-d-j];
+        }
+      }
+    }
+  }
+}
+// The filter that best explains the evidence so far (Cholesky). Spread over several calls, so that a slow
+// phone never drops a frame for it.
+function leakSolve(s, begin) {
+  const size = s.size, N = LEAK_TAPS, L = s.L ??= new Float64Array(size*size);
+  if (begin && !s.solving) {
+    let unit = 0; for (let i = 0; i < size; i++) unit += s.R[i*size+i]/size;
+    if (unit > 0) { L.set(s.R); s.solving = {row:0, unit, b:s.b.slice()}; }
+  }
+  const job = s.solving;
+  if (!job) return;
+  for (let work = 0; job.row < size && work < LEAK_WORK; job.row++) {
+    // Late arrivals are expected to be weak: an echo dies away.
+    const i = job.row, row = i*size;
+    L[row+i] += job.unit*LEAK_PRIOR*Math.exp(Math.max(0, i%N - LEAK_LEAD - 8)/30);
+    for (let j = 0; j <= i; j++) {
+      const other = j*size; let sum = L[row+j];
+      for (let k = 0; k < j; k++) sum -= L[row+k]*L[other+k];
+      L[row+j] = i === j ? Math.sqrt(Math.max(sum, 1e-12*job.unit)) : sum/L[other+j];
+    }
+    work += i*i;
+  }
+  if (job.row < size) return;
+  const h = job.b;
+  for (let i = 0; i < size; i++) { let sum = h[i]; for (let k = 0; k < i; k++) sum -= L[i*size+k]*h[k]; h[i] = sum/L[i*size+i]; }
+  for (let i = size - 1; i >= 0; i--) { h[i] /= L[i*size+i]; for (let k = 0; k < i; k++) h[k] -= L[i*size+k]*h[i]; }
+  s.h.set(h); s.solving = null;
+}
+function leakSearch(s) { // how late does the music arrive? One step per call, so no call is long.
+  const n = LEAK_FFT, q = s.search;
+  if (!q) {
+    // Look often at first, then now and then; not at all once it is found and works.
+    if (s.active || s.n < 8000 || s.n - s.searchAt < (s.searches < 60 ? 2400 : 24000)) return;
+    s.searchAt = s.n;
+    const re = new Float64Array(n), im = new Float64Array(n), start = s.n - n, late = Math.ceil(LEAK_MAX_DELAY*s.rate);
+    for (let i = Math.max(late, s.fresh - start); i < n; i += LEAK_BLOCK) { // the quiet moments count as much as the loud ones
+      let e = 0; for (let j = i; j < i + LEAK_BLOCK && j < n; j++) e += (s.y[start+j] || 0)**2;
+      const g = 1/Math.sqrt(e/LEAK_BLOCK + 1e-7);
+      for (let j = i; j < i + LEAK_BLOCK && j < n; j++) re[j] = g*(s.y[start+j] || 0);
+    }
+    s.search = {stage:0, start, re, im, late, spectra:[]};
+    return;
+  }
+  if (q.stage === 0) { leakFFT(q.re, q.im); q.stage = 1; return; }
+  if (q.stage <= s.x.length) {
+    const c = q.stage - 1, re = new Float64Array(n), im = new Float64Array(n);
+    for (let i = 0; i < n; i++) re[i] = q.start + i < 0 ? 0 : s.x[c][q.start+i];
+    leakFFT(re, im); q.spectra.push([re, im]); q.stage++; return;
+  }
+  const c = q.stage - 1 - s.x.length;
+  if (c < s.x.length) {
+    s.cross ??= s.x.map(() => ({re:new Float64Array(n), im:new Float64Array(n), power:new Float64Array(n)}));
+    const [xr, xi] = q.spectra[c], acc = s.cross[c];
+    let mean = 0;
+    for (let k = 0; k < n; k++) {
+      acc.re[k] = .8*acc.re[k] + q.re[k]*xr[k] + q.im[k]*xi[k]; acc.im[k] = .8*acc.im[k] + q.im[k]*xr[k] - q.re[k]*xi[k];
+      mean += acc.power[k] = .8*acc.power[k] + xr[k]**2 + xi[k]**2;
+    }
+    mean /= n;
+    const re = new Float64Array(n), im = new Float64Array(n);
+    for (let k = 0; k < n; k++) { const g = 1/(acc.power[k] + .03*mean + 1e-20); re[k] = acc.re[k]*g; im[k] = -acc.im[k]*g; }
+    leakFFT(re, im);
+    q.sum ??= new Float64Array(q.late);
+    for (let i = 0; i < q.late; i++) q.sum[i] += re[i]**2;
+    q.stage++; return;
+  }
+  s.search = null;
+  let best = 0; for (let i = 0; i < q.late; i++) if (q.sum[i] > q.sum[best]) best = i;
+  let second = 0; for (let i = 0; i < q.late; i++) if (Math.abs(i - best) > 36) second = Math.max(second, q.sum[i]);
+  const lead = q.sum[best]/(second + 1e-30); // how clearly the best delay beats every other
+  s.votes.push(best); if (s.votes.length > 3) s.votes.shift();
+  // Nothing was playing: there was nothing to find.
+  const playing = s.x.some(x => { let e = 0; for (let i = Math.max(0, s.n - n); i < s.n; i += 7) e += x[i]**2; return e > 1e-3; });
+  if (!playing || !(q.sum[best] > 0)) { s.votes = []; return; }
+  s.searches++;
+  const agreed = lead > 3 || s.votes.length > 1 && Math.abs(s.votes.at(-2) - best) <= 6;
+  if (!agreed) return;
+  const at = Math.max(0, best - LEAK_LEAD);
+  if (s.delay !== null && (Math.abs(at - s.delay) <= 12 || s.active)) return;
+  // Found (or found better): learn again from everything still remembered.
+  s.delay = at; s.R.fill(0); s.b.fill(0); s.h.fill(0); s.blocks = 0; s.lastEnergy = 0; s.solving = null;
+  s.next = Math.max(at + LEAK_TAPS + 2, s.n - 24000, s.fresh);
+}
+function leakForget(s) {
+  s.delay = null; s.cross = s.search = null; s.votes = []; s.fresh = Math.round(s.n - .7*s.rate); // older sound misleads
+  if (s.active) s.searches = 0;
+  s.costRaw = s.costLeft = s.quickRaw = s.quickLeft = 0; s.h.fill(0); s.solving = null; leakRun.forgot++;
+  s.active = false;
+}
+// Called for every reading. Returns null when the reader should use the raw microphone.
+function leakClean() {
+  leakReading = null;
+  if (!backingTaps || state !== 'playing' || backingCtx?.state !== 'running') { leak = null; return null; }
+  if (audioCtx.sampleRate !== backingCtx.sampleRate) { leak = null; leakRun.ratesDiffer = true; return null; } // cannot be lined up
+  if (leak?.mic !== analyser || leak.taps !== backingTaps) startLeak();
+  const s = leak;
+  leakPush(s, [s.micStream(), ...s.tapStreams.map(read => read())]);
+  leakSubtract(s, s.filtered, s.n); s.filtered = s.n;
+  leakSearch(s);
+  if (s.delay !== null) {
+    const ready = Math.min(s.n, ...s.xn);
+    for (let done = 0; s.next + LEAK_BLOCK <= ready && done < 8; done++) {
+      const from = s.next; s.next += LEAK_BLOCK;
+      if (s.next < ready - 4*LEAK_BLOCK) leakSubtract(s, from, s.next); // catching up: use what it knows by now
+      leakLearn(s, from);
+      if (s.blocks % (s.blocks < 128 ? 12 : 24) === 0) leakSolve(s, true);
+    }
+    leakSolve(s);
+    const was = s.active;
+    s.share = s.costLeft/(s.costRaw + 1e-9);
+    s.active = s.blocks > 24 && s.share < (was ? LEAK_OFF : LEAK_ON);
+    if (s.active && !was) { s.since = s.next; s.looks = 0; }
+    if (s.active && s.looks < LEAK_LOOKS.length && s.next - s.since >= LEAK_LOOKS[s.looks]*s.rate) {
+      // What was heard until now may have been the music: do not let it decide the singer's octave.
+      s.looks++;
+      registerPhrase = registerCandidate = phraseAnchorMidi = null; introRegisterLocked = false;
+      resetOvertoneGuard();
+    }
+    if (s.active && !was) {
+      console.log(`[leak] the microphone hears the music, ${Math.round((s.delay + LEAK_LEAD)/s.rate*1000)} ms late; taking it away from song time ${gameTime.toFixed(1)}s`);
+    }
+    // Taking the copy away makes the sound louder: it no longer fits (the phone moved, the sound skipped).
+    if (s.blocks > 24 && s.quickLeft > 1.3*s.quickRaw + 1e-5) leakForget(s);
+  }
+  if (!s.active) { s.open = true; return null; }
+  const window = Math.round(.05*s.rate);
+  let left = 0, music = 0;
+  for (let i = Math.max(0, s.n - window); i < s.n; i++) left += s.e[i]**2/window;
+  for (let i = Math.max(0, s.n - 3*window); i < s.n; i++) music += s.p[i]**2/(3*window); // longer: the room rings on
+  s.open = left > ((s.open ? LEAK_HOLD : 1)*LEAK_GATE)**2 * music;
+  leakReading = {music:Math.sqrt(music), left:Math.sqrt(left)};
+  return {data:leakDouble(s.e, Math.max(0, s.n - 640), s.n), rate:2*s.rate, voice:s.open};
+}
+// Somebody singing an octave above the music is read an octave too low when the crumbs of the music's own
+// note are still there underneath. The tones that only the lower octave has (1st, 3rd, 5th) then are crumbs:
+// far weaker than the music there, and far weaker than the tones the voice does have.
+const LEAK_CRUMB = .35; // as loud as this share of the music, or less
+function leakOctave(hz) {
+  const s = leak, n = Math.min(s.n, Math.round(.047*s.rate)), from = s.n - n;
+  const tone = (data, f) => {
+    if (f > .48*s.rate) return 0;
+    const w = 2*Math.PI*f/s.rate; let re = 0, im = 0;
+    for (let i = 0; i < n; i++) { const v = data[from+i]*(1 - Math.cos(2*Math.PI*(i+.5)/n)); re += v*Math.cos(w*i); im += v*Math.sin(w*i); }
+    return re*re + im*im;
+  };
+  for (let round = 0; round < 2 && 2*hz <= MAX_FREQ; round++) {
+    let odd = 0, even = 0, music = 0;
+    for (const h of [1, 3, 5]) { odd += tone(s.e, h*hz); music += tone(s.p, h*hz); }
+    for (const h of [2, 4]) even += tone(s.e, h*hz);
+    if (odd > LEAK_CRUMB**2*music || even < 4*odd) break;
+    hz *= 2;
+  }
+  return hz;
+}
+function leakSummary() {
+  return {...leakRun, onMs:Math.round(leakRun.onMs), hintMs:Math.round(leakRun.hintMs), active:!!leak?.active,
+    delayMs:leak?.active ? Math.round((leak.delay + LEAK_LEAD)/leak.rate*1000) : null, share:+(leak?.share ?? 1).toFixed(3)};
+}
+// If the music is being taken away and still no voice stands out while notes are due, the player should know.
+const LEAK_HINT_SECONDS = 3, LEAK_HINT_ON = .25, LEAK_HINT_OFF = .5;
+let leakHeard = 1, leakHint = false;
+function resetLeakRun() { leakRun = {onMs:0, forgot:0, lost:0, hintMs:0}; leakHeard = 1; leakHint = false; }
+function updateLeakHint(dt) {
+  if (leak?.active) leakRun.onMs += dt*1000; else { leakHeard = 1; leakHint = false; return; }
+  const note = melodyNoteAt(gameTime);
+  if (note && gameTime >= note.t && gameTime < (note.end ?? note.t))
+    leakHeard += ((pitchReading.voiced ? 1 : 0) - leakHeard) * (1 - Math.exp(-dt/LEAK_HINT_SECONDS));
+  leakHint = leakHeard < (leakHint ? LEAK_HINT_OFF : LEAK_HINT_ON);
+  if (leakHint) leakRun.hintMs += dt*1000;
 }
 
 // Player's personal vocal range (calibrated or defaults)
@@ -2587,7 +2976,8 @@ function updatePitchFeedback(freq, keyActive = false, touchActive = false) {
     warmingUp ? 'Warm up · sing high or low' : 'Listen · breathe';
   feedback.style.color = 'white';
   const faint = faintVoice && micEnabled && micReady && !keyActive && !touchActive;
-  micStatus.classList.toggle('faint', faint);
+  const drowned = leakHint && micEnabled && micReady && !keyActive && !touchActive;
+  micStatus.classList.toggle('faint', faint || drowned);
   if (keyActive || touchActive) {
     feedback.textContent = 'Enable your mic for singing feedback';
     return; // Keyboard/touch input is not a detected sung note.
@@ -2596,6 +2986,7 @@ function updatePitchFeedback(freq, keyActive = false, touchActive = false) {
   micStatus.textContent = voiced ? `🎤 You: ${freqToNoteName(freq)}` :
     micEnabled && micReady ? '🎤 You: — · No steady note' : '🎤 Mic off · use Mic ON to sing';
   if (faint) micStatus.textContent = '🎤 Too quiet · sing louder or closer to the mic';
+  if (drowned) micStatus.textContent = "🎧 Music too loud · lower it or use headphones";
   if (!active) feedback.textContent = warmingUp ? (voiced ? 'Try higher and lower notes' : 'Sing to try your wings') : 'Listen · breathe';
   else if (!voiced) feedback.textContent = 'Sing the guide note';
   else {
@@ -4270,13 +4661,13 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2026-12-26.3';
+const GAME_BUILD = '2027-01-02.1';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.
 const FLIGHT_LOG_COLUMNS = ['ms', 'songTime', 'hz', 'confidence', 'rms', 'reader', 'trusted', 'singing',
-  'heard', 'target', 'birdY', 'birdVY', 'noteMidi', 'centsOff', 'register', 'combo', 'speed', 'input', 'guard'];
-const FLIGHT_READER_CODES = ['voiced', 'quiet', 'aperiodic', 'out-of-range'];
+  'heard', 'target', 'birdY', 'birdVY', 'noteMidi', 'centsOff', 'register', 'combo', 'speed', 'input', 'guard', 'music'];
+const FLIGHT_READER_CODES = ['voiced', 'quiet', 'aperiodic', 'out-of-range', 'music'];
 const FLIGHT_INPUT_CODES = ['none', 'mic', 'keys', 'touch'];
 const FLIGHT_LOG_MAX_FRAMES = 30000; // about 8 minutes at 60 frames a second
 let flightLog = null, lastFlightLog = null, flightLogStartMs = 0, flightLogSaved = '';
@@ -4305,7 +4696,7 @@ function recordFlightFrame(now, rawPitch, trusted, singing, input) {
     round(pitchRatioSmooth, 4), round(flightRatioFiltered, 4), round(birdY, 1), round(birdVY, 0),
     inNote && Number.isFinite(note.midi) ? note.midi + flightLog.keyShift : null,
     voiced ? round(flightPitch.cents, 0) : null, registerOffset, combo, round(flightSpeed, 3), input,
-    voiced ? overtoneFold : 0]);
+    voiced ? overtoneFold : 0, leakReading ? round(leakReading.music, 4) : 0]);
 }
 function finishFlightLog(endedBy) {
   if (!flightLog) return;
@@ -4313,7 +4704,7 @@ function finishFlightLog(endedBy) {
   flightLog = null;
   if (log.frames.length < 30) return; // under half a second: nothing worth keeping
   const gaps = log.frames.slice(1).map((frame, i) => frame[0] - log.frames[i][0]).sort((a, b) => a - b);
-  Object.assign(log, { endedBy, score, bestCombo, judgements: { ...judgementCounts }, faintHintMs: Math.round(faintVoiceMs),
+  Object.assign(log, { endedBy, score, bestCombo, judgements: { ...judgementCounts }, faintHintMs: Math.round(faintVoiceMs), leak: leakSummary(), guide: guideEnabled,
     frameMs: { typical: gaps[gaps.length >> 1], slow: gaps[Math.floor(gaps.length * .95)], worst: gaps[gaps.length - 1] } });
   // Render samples are rounded and can span several mic reads. Preserve the actual
   // decision for each note so a speaker/headphone comparison never has to guess.
@@ -5116,7 +5507,7 @@ function startGame(song) {
   pendingJumpRatio = null;
   pendingJumpSince = null;
   resetOvertoneGuard();
-  resetVoiceLevel();
+  resetVoiceLevel(); resetLeakRun();
   compareEl('compareHUD').classList.toggle('guided', comparison?.view === 'B' || isArcadeComparison());
   compareEl('compareHUD').classList.toggle('arcade', isArcadeComparison());
   compareEl('compareFeedback').classList.remove('locked');
@@ -5545,7 +5936,7 @@ function sampleVoice(time, dt) {
   const fromReader = pitchReading.voiced && pitchReading.frequency === heardPitch;
   const sure = !fromReader || pitchReading.confidence >= PITCH_TRUST_CONFIDENCE;
   const rawPitch = guardOvertone(heardPitch, sampleMs, dt * 1000, time);
-  updateVoiceLevel(dt, now);
+  updateVoiceLevel(dt, now); updateLeakHint(dt);
   const rawRatio = singingToRatio(rawPitch,currentSong,melodyNoteAt(time)?.ratio,time,sampleMs,sure);
   const wasSilent = now - lastSingMs >= MIC_GRACE_MS;
   let pitchTrusted = false;
@@ -5913,13 +6304,13 @@ function guideFrequency(ratio, songKey, voice = guideVoice) {
   return hzOf(songTonicMidi(songKey) + songShift(songKey) + melodySemitones(ratio));
 }
 
-function scheduleGuide(ctx, songKey, startTime) {
+function scheduleGuide(ctx, songKey, startTime, speakers = ctx.destination) {
   const song = SONG_DATA[songKey];
   const level = songPlay(songKey).level;
   const notes = buildPipes(song.notes, song.introOffset).filter(n => n.t >= level.start && n.t < level.end);
   const guideGain = ctx.createGain();
   guideGain.gain.value = 0.17;
-  guideGain.connect(ctx.destination);
+  guideGain.connect(speakers);
   notes.forEach((note, i) => {
     const when = startTime + note.t;
     const duration = note.end === undefined
@@ -7043,14 +7434,15 @@ async function playBackingTrack() {
     const backingGain = ctx.createGain();
     backingGain.gain.value = song.scoreBased ? 0.85 : guideEnabled ? 0.45 : 0.85;
     source.connect(backingGain);
-    backingGain.connect(ctx.destination);
+    const speakers = tapBacking(ctx, buf.numberOfChannels);
+    backingGain.connect(speakers);
 
     backingSource = source;
     const level = songPlay(songKey).level;
     const sourceStartTime = ctx.currentTime + GAME_START_DELAY;
     // Chart timestamps are absolute positions in the recording, including trimmed intros.
     backingStartTime = sourceStartTime - level.start;
-    if (guideEnabled && !song.scoreBased) scheduleGuide(ctx, songKey, backingStartTime);
+    if (guideEnabled && !song.scoreBased) scheduleGuide(ctx, songKey, backingStartTime, speakers);
     if (level) {
       if (level.fadeIn) {
         // A Quick play that starts mid-recording fades in instead of starting on a hard cut.
@@ -7091,6 +7483,7 @@ function getBackingTrackTime() {
 function stopBackingTrack() {
   backingLoadId++;
   backingStartTime = null;
+  backingTaps = null;
   if (backingSource) {
     try { backingSource.stop(); } catch(e) {}
     backingSource = null;

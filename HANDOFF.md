@@ -1,6 +1,6 @@
 # HANDOFF — OohWoo
 
-## Silent songs on a real phone, easier short notes (2027-01-02, build 2027-01-02.5, on a branch, NOT live)
+## Silent songs on a real phone, easier short notes (2027-01-02, build 2027-01-02.5, published on Galvin's word)
 
 - Build .5 adds easier short notes and wider short bars, both asked for by Galvin: CLAUDE.md, "Scoring".
 
@@ -8,17 +8,18 @@
   silent Jingle Bells hit 82 of 97 (nobody sang, he confirmed it). Cause, fix, figures and limits: CLAUDE.md, "Speaker leak".
 - His three sung runs of that day (build .3): Chan Mali Chan 83 B, Little Bunny 75 C, Humpty Dumpty 81 B. His voice was
   15 to 26 times the left-over music; at most 1% of it was taken for music.
-- Next for Galvin, once he has said to publish: Jingle Bells silent at full volume, then a soft singer on any song.
+- Not yet tried on a phone. Next for Galvin: Jingle Bells silent at full volume, Chan Mali Chan again (are the bars
+  easier to time?), then a soft singer on any song. Run `flight-report` on each log before changing anything.
 
 Last updated: 2027-01-02 (SGT)
 
 ## Music from the phone's speaker no longer sings by itself (2027-01-02, build 2027-01-02.3)
 
 - Galvin asked for this to start on 2 January so the game can be ready by 10 January. On its own branch,
-  **not on `main`, so not live.** Pull request asked for by him the same day; no merge until he says so.
+  published the same day on his word (pull request 7).
 - Combined the same day with `main`'s two scoring changes (builds 2027-01-02.1 and .2). Figures below are from the
   combined game. **The new scoring counts any octave, so without this fix a silent player with the speaker on
-  scores 91 to 100.** That is how the live game is until this is merged.
+  scores 91 to 100.**
 - **Found:** worse than the December notes said. "Hear my guide melody" is on by default and plays the tune
   itself over recorded songs, so the speaker sang the right notes on every song, not only on carols. The
   December bench left that tone out.

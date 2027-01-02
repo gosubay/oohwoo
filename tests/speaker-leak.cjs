@@ -25,6 +25,16 @@ const silentBefore = play({ song, voice: null, music: 0 }, false), silent = play
 assert.ok(silentBefore.hits > silentBefore.total * .8, 'the bench must still show the fault with the cure off');
 assert.ok(silent.hits <= silent.total * .15, `the piano alone hit ${silent.hits} of ${silent.total}`);
 assert.ok(silent.leak.hintMs > 5000, 'and the player is told the game hears only music');
+// A phone like Galvin's (log of 2027-01-02): its speaker turns its own loudness up and down and leaves much
+// more behind. Silent Jingle Bells hit 82 of 97 notes on it. Silence must score next to nothing, singers keep theirs.
+for (const tune of ['wewish', 'silentnight']) {
+  const alone = play({ song: tune, voice: null, music: 0, room: 'android' });
+  assert.ok(alone.hits <= alone.total * .2, `${tune}, a real phone's speaker, nobody sings: hit ${alone.hits} of ${alone.total}`);
+}
+for (const o of [{ voice: 'low', music: -7 }, { voice: 'low', music: 0 }, { voice: 'high', music: 0 }, { voice: 'steady', music: 0 }]) {
+  const sung = play({ song, room: 'android', ...o }), best = play({ song, voice: o.voice, room: 'android' });
+  assert.ok(sung.score >= best.score - 8, `a real phone's speaker ${JSON.stringify(o)}: ${sung.score.toFixed(0)}, headphones ${best.score.toFixed(0)}`);
+}
 // The sound skips, or the phone is moved: a singer must not notice. (Known limit: after a move with nobody
 // singing, the piano scores again until the new place is learned, so that is not asserted here.)
 for (const o of [{ moveAt: 12 }, { skipAt: 12 }]) {

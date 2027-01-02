@@ -46,7 +46,7 @@ if (log.leak) { // since build 2027-01-02.3: the game's own music in the microph
     `speaker leak: the music was in the microphone and was taken away for ${on.toFixed(1)}s of ${seconds.toFixed(1)}s` +
     ` (arrives ${log.leak.delayMs ?? '?'}ms late; guide melody ${log.guide ? 'on' : 'off'}); music loudness there: typical ${q(loud, .5)}, loud end ${q(loud, .9)}`);
   const shut = note.filter(f => log.readerCodes[f[C.reader]] === 'music').length;
-  if (on >= 1) console.log(`  while a note was due, ${pct(shut, note.length)} was ignored as music (nobody singing, or a voice under a quarter of the music's loudness); ` +
+  if (on >= 1) console.log(`  while a note was due, ${pct(shut, note.length)} was ignored as music (nobody singing, or a voice far quieter than the music); ` +
     `"Music too loud" shown for ${(log.leak.hintMs / 1000).toFixed(1)}s; lost track ${log.leak.forgot} times, sound gaps ${log.leak.lost}`);
 }
 // Voice runs and gaps

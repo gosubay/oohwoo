@@ -182,4 +182,14 @@ assert.ok(hovers.lineups.every(px => px < 25), 'hovering: lined up before each l
 assert.ok(falls.lineups.some(px => px > 120), 'not hovering: the bird has glided well away ' + falls.lineups.map(px => px.toFixed(0)));
 assert.deepEqual(hovers.grades, falls.grades);
 
+// Bars: a short note is drawn over the room there is before the next one, never into it, and never shorter.
+{
+  const {run} = gameHarness({view: 'lanes'});
+  const drawn = (end, next) => +run(`singBarEnd({note:{t:10},end:${end}},${next ? `{note:{t:${next}}}` : 'undefined'})`).toFixed(3);
+  assert.equal(drawn(10.12, 10.5), 10.3, 'cut short by the singer: drawn up to 0.3 s');
+  assert.equal(drawn(10.12, 10.25), 10.21, 'stops before the next bar');
+  assert.equal(drawn(10.12, 10.13), 10.12, 'a truly quick note stays as it is');
+  assert.equal(drawn(10.6, 10.62), 10.6, 'a long note stays as it is');
+  assert.equal(drawn(10.12), 10.3, 'the last note');
+}
 console.log(`sing-view ok · patchy singer: ${JSON.stringify(withBird.counts)} · same with no bird, a stuck bird and the classic screen`);

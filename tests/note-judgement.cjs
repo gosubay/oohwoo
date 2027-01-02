@@ -16,6 +16,12 @@ for(const [share,expected] of [[.66,'Perfect'],[.64,'Great'],[.51,'Great'],[.49,
   assert.equal(grade([sample(.4,.4+share*.85,0)]).name,expected,`held ${share}`);
 // The way in is free: a slide or a consonant at the start costs nothing.
 assert.equal(grade([sample(0,.15,300),sample(.15,1,0)]).name,'Perfect');
+// Short notes are easier (Galvin, 2027-01-02), in steps with their length, but never a semitone wide.
+for(const [length,cents,expected] of [[.3,36,'Great'],[.3,91,'Miss'],[.12,43,'Perfect'],[.12,45,'Great'],[.12,80,'Great'],[.12,95,'Good'],[.12,100,'Miss'],[.06,100,'Miss'],[.21,38,'Perfect'],[.21,41,'Great']])
+  assert.equal(grade([sample(-.1,length+.2,cents)],length).name,expected,`${length} s, ${cents} cents off`);
+assert.equal(grade([sample(.06,.06+.084*.4,0)],.12).name,'Perfect','a very short note needs less of it held');
+assert.equal(grade([sample(.06,.06+.084*.19,0)],.12).name,'Miss','but not nothing');
+assert.equal(run("comparison={view:'A'};const kept=noteGradesFor({note:{t:0},end:.1})===NOTE_GRADES;comparison=null;kept"),true,'the comparison flights keep their limits');
 // Pitch first. A short note sung whole but 0.2 s late, or 0.1 s early, keeps its grade; later than that does not.
 for(const [late,expected] of [[0,'Perfect'],[.1,'Perfect'],[.2,'Perfect'],[-.1,'Perfect'],[.45,'Miss'],[-.35,'Miss']])
   assert.equal(grade([sample(-.5,late,300),sample(late,late+.25,0),sample(late+.25,1,300)],.25).name,expected,`${late} s late`);

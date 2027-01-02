@@ -1,9 +1,11 @@
 # HANDOFF — OohWoo
 
-## Silent songs on a real phone (2027-01-02, build 2027-01-02.4, on a branch, NOT live)
+## Silent songs on a real phone, easier short notes (2027-01-02, build 2027-01-02.5, on a branch, NOT live)
+
+- Build .5 adds easier short notes and wider short bars, both asked for by Galvin: CLAUDE.md, "Scoring".
 
 - Pull request 7 (build .3) was merged and published on Galvin's word. His phone then showed it was not enough: a
-  silent Jingle Bells hit 82 of 97 (silent going by its pitch; he has not said so himself). Cause, fix, figures and limits: CLAUDE.md, "Speaker leak".
+  silent Jingle Bells hit 82 of 97 (nobody sang, he confirmed it). Cause, fix, figures and limits: CLAUDE.md, "Speaker leak".
 - His three sung runs of that day (build .3): Chan Mali Chan 83 B, Little Bunny 75 C, Humpty Dumpty 81 B. His voice was
   15 to 26 times the left-over music; at most 1% of it was taken for music.
 - Next for Galvin, once he has said to publish: Jingle Bells silent at full volume, then a soft singer on any song.

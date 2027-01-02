@@ -181,6 +181,14 @@ singer's vocal range and not specific to the song?", "let's add SS". Tests: `tes
 - **Pitch.** `gradeNote` takes a note wherever it fits best from 0.10 s early to 0.20 s
   late. The way in (first 30%, 0.15 s at most) is free. Of the rest: 65% within 35 cents Perfect, 50% within
   65 Great, 35% within 90 Good. "Sing along" is easier: 65/90/120 cents and 60/40/25%.
+- **Short notes are easier** (Galvin, 2027-01-02; `noteGradesFor`): from 0.30 s down to 0.12 s the pitch limits
+  widen by up to a quarter, never past 95 cents, and the part to be held shrinks by up to 40%. His three runs of
+  that day, final score: Chan Mali Chan 83 to 86, Humpty Dumpty 81 to 85, Little Bunny 75 to 78; short notes
+  missed: 32 to 22 of 257 (rule tested alone). The same voice against a wrong tune: a semitone off gains 5 points
+  and stays at 26 to 46 for pitch, three or more off gains 2 at most. Length-weighted points were tried: 1 point, not used. More delay
+  allowance does not help: his measured 129 ms is already at or near the best.
+- **Short bars are drawn over the room there is** (`singBarEnd`, looks only): in those three songs 90 of 153 bars
+  under 0.2 s ended where the singer let go, typically 0.3 s before the next note. The chart is not padded.
 - **Skipping a note is not paid for by the next one.** Where the next note is the same pitch, a voice past
   the end of its own note counts only if it carries on from inside it (`voiceOf`).
 - **Timing** (`timingSummary`, `noteOffset`) counts the notes that were hit, and for nothing the missed ones
@@ -205,6 +213,9 @@ singer's vocal range and not specific to the song?", "let's add SS". Tests: `tes
   chart. 2027-01-02, Quick play: 20 of the 22 recorded songs give 95% or more, If You're Happy 92%, The More We
   Get Together 84% (several voices at once). It checks the chart against the recording, and never makes a
   song "verified": only his listening does.
+  Full songs, same day, with the easier short notes: 143 of 4,587 notes missed. All but 3 of the misses are moments
+  with no single clear voice (harmony, soft or very quick); most are in the choir parts of Chan Mali Chan, Little
+  Bunny and The More We Get Together. Chan Mali Chan's second and third chorus follow the first chorus by Galvin's decision.
 
 ## Sing lanes: the judge and the bird are separate (rule set 2026-12-26, Galvin)
 

@@ -3065,7 +3065,7 @@ function updatePitchFeedback(freq, keyActive = false, touchActive = false) {
     const cents = (nearestOctave(trackedMidi, targetMidi) - targetMidi) * 100;
     if (singLive && singViewOn()) {
       // The same limits the judge uses: spot on, close enough to count, or not counting.
-      const spot = Math.abs(cents) <= noteGrades(scoringMode === 'relaxed')[0].cents, counts = singLive.inTune;
+      const spot = Math.abs(cents) <= (singLive.entry ? noteGradesFor(singLive.entry, scoringMode === 'relaxed') : noteGrades(scoringMode === 'relaxed'))[0].cents, counts = singLive.inTune;
       feedback.textContent = spot ? 'On pitch — hold!' : counts ? (cents < 0 ? 'Close — a little higher ↑' : 'Close — a little lower ↓') :
         cents < 0 ? 'Sing higher ↑' : 'Sing lower ↓';
       feedback.style.color = spot ? '#90EE90' : counts ? '#c9f7a8' : '#FFD700';
@@ -3687,13 +3687,14 @@ function singTargetMidi(entry) {
   return (Number.isFinite(entry.note.midi) ? entry.note.midi :
     songTonicMidi(currentSong) + melodySemitones(entry.note.ratio)) + songShift(currentSong);
 }
+function singLimit(entry) { return entry ? noteGradesFor(entry, scoringMode === 'relaxed')[2].cents : singLive.limit; }
 // Every interval the judge is given for a note is counted here too, from the very same numbers.
 function singHeard(entry, a, b, error, cents) {
   const from = Math.max(a, entry.note.t), to = Math.min(b, entry.end);
   if (!(to > from) || error === null || !Number.isFinite(error)) return;
   const sing = entry.sing ??= {held:0, voiced:0, sum:0};
   sing.voiced += to - from; sing.sum += cents * (to - from);
-  if (error <= singLive.limit + 1e-7) sing.held += to - from;
+  if (error <= singLimit(entry) + 1e-7) sing.held += to - from;
 }
 // Where the judge stands right now: which note, how far off the voice is, and whether it counts.
 function updateSingLive(time, midi, observed) {
@@ -3712,7 +3713,7 @@ function updateSingLive(time, midi, observed) {
   const cents = active && voiced ? (midi - singTargetMidi(active)) * 100 : null;
   const stay = live.inTune && live.entry === active ? SING_LEAVE_CENTS : 0;
   live.entry = active; live.cents = cents;
-  live.inTune = cents !== null && Math.abs(cents) <= live.limit + stay;
+  live.inTune = cents !== null && Math.abs(cents) <= singLimit(active) + stay;
   live.ratio = voiced ? pitchLane(midi - songTonicMidi(currentSong) - songShift(currentSong)) : null;
   if (voiced) {
     live.heardMs = performance.now();
@@ -3727,7 +3728,7 @@ function updateSingLive(time, midi, observed) {
 }
 // Why a note fell short of Perfect, in two words.
 function singWhy(entry, result) {
-  const sing = entry.sing, grades = noteGrades(scoringMode === 'relaxed');
+  const sing = entry.sing, grades = noteGradesFor(entry, scoringMode === 'relaxed');
   if (result.name === 'Perfect') return '';
   if (result.name === 'Miss' && (!sing || sing.voiced < 0.02)) return 'no voice';
   const side = sing && sing.sum / sing.voiced < 0 ? 'low' : 'high';
@@ -3751,6 +3752,15 @@ function singSlipSummary() {
 function singY(ratio) {
   const [low, high] = laneWindow();
   return SING_BOT - (Math.max(low, Math.min(high, ratio)) - low) / (high - low) * (SING_BOT - SING_TOP);
+}
+// How long a bar is drawn. A note ends where the recorded singer let go, often a third of a second before the
+// next one starts, and a bar that short is hard to read and time (Galvin, 2027-01-02). So a short note's bar
+// runs on over the room there is, up to SHORT_NOTE_SECONDS and never into the next bar. Looks only: the chart
+// and the judge keep the recorded end, and singing into that room was always allowed.
+const SING_BAR_GAP = 0.04;
+function singBarEnd(entry, next) {
+  const room = Math.min(entry.note.t + SHORT_NOTE_SECONDS, next ? next.note.t - SING_BAR_GAP : Infinity);
+  return Math.max(entry.end, room);
 }
 function singBar(x, y, w, h) {
   const r = Math.min(h / 2, w / 2);
@@ -3783,15 +3793,15 @@ function drawSingView() {
   const now = live.entry;
   if (now) {
     const edge = cents => singY(pitchLane(melodySemitones(now.note.ratio) + cents / 100));
-    const x0 = Math.max(40, xAt(now.note.t)), x1 = xAt(now.end), top = edge(live.limit), bottom = edge(-live.limit);
+    const x0 = Math.max(40, xAt(now.note.t)), x1 = xAt(singBarEnd(now, noteJudgements[noteJudgements.indexOf(now) + 1])), top = edge(singLimit(now)), bottom = edge(-singLimit(now));
     ctx.fillStyle = live.inTune ? 'rgba(167,255,152,.17)' : 'rgba(255,255,255,.08)';
     if (x1 > x0) ctx.fillRect(x0, top, x1 - x0, bottom - top);
   }
 
   // Bars: one a note, as long as the note. Each fills by how much of it has counted so far.
   ctx.font = font(15); ctx.textAlign = 'left';
-  for (const entry of noteJudgements) {
-    const {note, end} = entry, x = xAt(note.t), stop = xAt(end);
+  for (const [index, entry] of noteJudgements.entries()) {
+    const {note, end} = entry, x = xAt(note.t), stop = xAt(singBarEnd(entry, noteJudgements[index + 1]));
     if (x > W + 20) break;
     if (stop < -60) continue;
     const y = singY(note.ratio), width = Math.max(10, stop - x - 2), started = gameTime >= note.t;
@@ -4048,6 +4058,18 @@ const RELAXED_GRADES = [
   {...NOTE_GRADES[2], cents:120, coverage:0.25},
 ];
 function noteGrades(relaxed = false) { return relaxed ? RELAXED_GRADES : NOTE_GRADES; }
+// SHORT NOTES ARE EASIER (Galvin, 2027-01-02: "short notes are really difficult and should be more forgiving").
+// On a quick word the voice is still sliding, and the pitch reader needs a moment too. Nothing changes from
+// 0.30 s up; down to 0.12 s the pitch limits widen by up to a quarter and the part that must be held shrinks
+// by up to two fifths. Never so wide that the note next door, 100 cents away, counts.
+const SHORT_NOTE_SECONDS = 0.30, SHORTEST_NOTE_SECONDS = 0.12;
+const SHORT_NOTE_WIDER = 0.25, SHORT_NOTE_HOLD = 0.40, SHORT_NOTE_MAX_CENTS = 95;
+function noteGradesFor({note, end}, relaxed = false) {
+  const grades = noteGrades(relaxed);
+  const ease = comparison ? 0 : Math.max(0, Math.min(1, (SHORT_NOTE_SECONDS - (end - note.t)) / (SHORT_NOTE_SECONDS - SHORTEST_NOTE_SECONDS)));
+  return !ease ? grades : grades.map(g => ({...g, coverage:g.coverage*(1 - SHORT_NOTE_HOLD*ease),
+    cents:Math.max(g.cents, Math.min(SHORT_NOTE_MAX_CENTS, g.cents*(1 + SHORT_NOTE_WIDER*ease)))}));
+}
 
 // PITCH FIRST (Galvin, 2027-01-02: "in karaoke the main thing is more of the pitch and less of the
 // timing"). A note is graded on pitch alone, wherever it fits best from SING_EARLY_SECONDS before its
@@ -4080,7 +4102,7 @@ function voiceOf(entry) {
   return samples.filter(s => s.error !== null && (s.a < end || (own >= SING_OWN_SECONDS && s.b <= until + 1e-9)));
 }
 function gradeNote(entry, relaxed = false) {
-  const {note, end} = entry, samples = voiceOf(entry), grades = noteGrades(relaxed);
+  const {note, end} = entry, samples = voiceOf(entry), grades = noteGradesFor(entry, relaxed);
   const duration = Math.max(0.001, end - note.t);
   const onset = Math.min(NOTE_ONSET_SECONDS, duration * NOTE_ONSET_SHARE), sung = duration - onset;
   let best = null;
@@ -4956,7 +4978,7 @@ window.addEventListener('blur', () => {
 // ============================================================
 // GAME_BUILD is shown on the main menu so anyone can tell which version they are playing.
 // Change it with every change to the game: the date, then a counter for that day.
-const GAME_BUILD = '2027-01-02.4';
+const GAME_BUILD = '2027-01-02.5';
 // Every sung run records what the pitch reader heard and what the bird did, one row per frame
 // (numbers only, never sound). Started from start-game.bat, the run saves itself into
 // debug-logs/ on this computer. Anywhere else, "Save flight log" downloads the same file.

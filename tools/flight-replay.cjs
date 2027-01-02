@@ -17,10 +17,11 @@ function replayFlightLog(log) {
   run(`drawBackground=drawHitZone=drawBird=drawCoin=()=>{};
     comfort=null; songPreferences[${JSON.stringify(log.song)}]=${+log.keyShift || 0};
     scoringSelect.value=${JSON.stringify(log.scoring)};
+    micDelay=${(log.micDelayMs || 0) / 1000};
     startGame(${JSON.stringify(log.song)}); micEnabled=true; micReady=true; keyRatio=-1; touchHeld=false;
     getBackingTrackTime=()=>replayReading().songTime;
     detectPitch=()=>{const r=replayReading();
-      pitchReading={...pitchReading,frequency:r.hz>0?r.hz:-1,voiced:r.hz>0,confidence:r.confidence??0,rms:r.rms??0,reason:r.reason};
+      pitchReading={...pitchReading,frequency:r.hz>0?r.hz:-1,weakFrequency:r.weakHz>0?r.weakHz:-1,voiced:r.hz>0,confidence:r.confidence??0,rms:r.rms??0,reason:r.reason};
       return pitchReading.frequency};`);
   const problems = [];
   if (run('pipeSchedule.length') !== log.notes.length) problems.push(`the song now has ${run('pipeSchedule.length')} notes, the log had ${log.notes.length}`);
@@ -29,7 +30,7 @@ function replayFlightLog(log) {
   for (const f of log.frames) {
     if (run('state') !== 'playing') break;
     now = base + f[C.ms];
-    frame = { songTime: f[C.songTime], hz: f[C.hz], confidence: f[C.confidence], rms: f[C.rms],
+    frame = { songTime: f[C.songTime], hz: f[C.hz], weakHz: f[C.weakHz], confidence: f[C.confidence], rms: f[C.rms],
       reason: typeof f[C.reader] === 'number' ? log.readerCodes[f[C.reader]] : f[C.reader] };
     run(`gameLoop(${now})`);
     played++;
@@ -38,7 +39,7 @@ function replayFlightLog(log) {
   replayed.score = run('typeof score==="number"?score:null');
   replayed.faintHintMs = run('typeof faintVoiceMs==="number"?Math.round(faintVoiceMs):null') ?? replayed.faintHintMs;
   replayed.judgements = JSON.parse(run('JSON.stringify(typeof judgementCounts==="object"?judgementCounts:null)')) ?? replayed.judgements;
-  return { replayed, played, problems };
+  return { replayed, played, problems, run };
 }
 
 // What a player would feel, measured the same way on the recorded and the replayed frames.
